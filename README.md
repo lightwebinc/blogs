@@ -39,7 +39,7 @@ or a header service you run, can replace any public service
 then gives a local development sandbox (a private regtest chain, no coin
 needed) with two hosts and a verified interval in about five minutes.
 
-> The TypeScript host module under `host/` is frozen: bug fixes only. New behavior goes to its Go twin under `module/`, written to bcommon's `module` contract and mounted by a Go overlay engine ([docs/host.md](docs/host.md#the-go-module)). The `blogs-host` image runs the TypeScript module.
+> **The host.** The overlay host we run is [overlay-engine](https://github.com/lightwebinc/overlay-engine), the Go overlay host: it mounts this repository's Go module, `module/`, written to bcommon's `module` contract, when `OVERLAY_MODULES` names `blogs` ([docs/host.md](docs/host.md#the-go-module)). The TypeScript host module under `host/` and the `blogs-host` image, which runs it on the TypeScript reference host, are frozen: bug fixes only, and new behavior goes to the Go module.
 
 ## How it works
 
