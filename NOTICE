@@ -97,7 +97,7 @@ BSV License Version 6, whose attribution is "© BSV Association" and which
 limits use to the BSV Blockchains.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; blogs builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5. A reader carrying this notice to a repository
 pinned below v1.7.5 must check which applies there rather than assume.
