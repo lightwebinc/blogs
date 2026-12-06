@@ -219,7 +219,9 @@ positions, never a line.
 
 The same module exists in Go, `module/` in this repository, written to
 bcommon's engine-neutral contract (`github.com/lightwebinc/bcommon/module`)
-for any Go overlay host that adapts that contract to its engine:
+for any Go overlay host that adapts that contract to its engine
+([overlay-engine](https://github.com/lightwebinc/overlay-engine) compiles it in and mounts it
+when `OVERLAY_MODULES` names `blogs`):
 `tm_log_<stream>` for each configured stream and `ls_log` for all of them,
 with the same three
 question classes and the same answers, the same statuses, restore and
