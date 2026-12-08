@@ -118,6 +118,18 @@ cost per pass fixed; a retraction is then found within `S / -recheck`
 passes for S stored seqs. A spend read is made only for a carrier the host
 no longer serves.
 
+## What each party learns
+
+Stated in [spec.md](spec.md); this table only gathers it. No question is
+priced in this version, so there is no payee row.
+
+| Party | What it sees | Stated in |
+| --- | --- | --- |
+| An overlay host on the stream's topic | producer keys, stream identifiers, sequence numbers, timestamps, sizes and counts, and each batch it carries. For a digest-only batch, the locator and not the content | spec section 15 item 7; sections 1 and 4 |
+| Anyone who knows the stream identifier | nothing is hidden by it: the suffix is not a secret and not an access control. It is public on every host that carries the topic, and anyone who knows it can publish to the topic | spec section 7.1 |
+| Anyone watching the chain | only commitments and roots: batches are never mined; each interval is one mined anchor, and each funding tree one mined transaction | spec section 15 item 6; section 1 |
+| Anyone holding a digest-only locator | whether guessed content matches: the digest is unsalted | spec section 15 item 5 |
+
 ## Would need a frozen change
 
 None of the limits above changes frozen.md. These would:

@@ -73,6 +73,7 @@ needed) with two hosts and a verified interval in about five minutes.
 | Run a host other people reach | [docs/self-host.md](docs/self-host.md) |
 | Load the module into an overlay host you already run | [docs/host.md](docs/host.md) |
 | Implement a compatible producer, reader or host | [docs/spec.md](docs/spec.md) (the specification), [docs/frozen.md](docs/frozen.md) |
+| See what changed, release by release | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Install
 
