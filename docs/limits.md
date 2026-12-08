@@ -54,6 +54,24 @@ command goes on.
 | Anchor whose previous token another transaction spends | kept in flight with a warning, sent again each tick | none | No anchor can follow a token another transaction spent; rebuilding would only spend fee outputs. Batches go on being published | Same |
 | Digest-only content (`-content-dir`) | kept until removed | 16777216 per file | The located bound; warns when the directory's file system has under 1 GiB free, since every batch's content is written there | Content never rides the plane |
 
+## What each party learns
+
+Stated in [spec.md](spec.md); this table only gathers it. A log published
+with the full-bytes profile is public: no line of it is encrypted.
+
+| Party | What it sees | Stated in |
+| --- | --- | --- |
+| Anyone who reads the chain | every anchor token, since each is a mined transaction: the producer's identity key, the stream identifier, the interval number, the first `seq` and the count of batches it covers, the interval root, the producer's timestamp, and the block it mined in; the producer's funding trees and sweeps. No log line: a batch's carrier is never mined | spec sections 5.1, 5.3 and 6.3; section 15 item 6 |
+| An overlay host on the stream's topic | all of that, and every batch record: the producer's key, the stream, `seq`, `prev`, the timestamp, the count, the encoding and the size, and with the full-bytes profile the content itself, every log line in the clear (gzip is an encoding, not a seal). With the digest-only profile, the content's digest, its length and its fetch hints, and not the content | spec sections 3 and 4; section 15 item 7 |
+| Anyone who knows the stream identifier | the same as a host: the three lookup classes are free and unauthenticated on every conforming host, and anyone may follow the topic | spec sections 7.1 and 7.2 |
+| A host asked a question | the asker's network address, and the stream, the producer and the `seq`, interval or tree it asked for. Not who the asker is: a reader has no account and sends no key | spec section 7.2 |
+| Whoever holds a digest of guessable content | that the guess is right: the digest is unsalted | spec section 4; section 15 item 5 |
+| Wherever digest-only content is fetched from | the fetching archive's network address, and which content it asked for | spec section 9.2 |
+| Anyone who knows a producer's identity key | which funding trees, sweeps and anchor tokens on the chain are that producer's: the locks are keys anyone derives from the identity key alone | spec section 6.1 |
+| The header source, the chain view and the broadcaster (public services by default, each replaceable by one you run) | the caller's network address; the block heights whose roots it checks; the transactions it asks about and the ones it sends to be mined. No batch | [configuration.md](configuration.md#keys) |
+| Anyone who kept a copy of a retracted batch | that copy: a retraction stops honest hosts serving, and erases nothing | spec section 15 item 6 |
+| A name's domain | nothing: `blogs` addresses producer keys and stream identifiers and resolves no name | |
+
 ## Where the numbers come from
 
 **The plane's object size.** An object larger than one packet is carried as
