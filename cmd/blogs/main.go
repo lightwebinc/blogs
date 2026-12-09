@@ -91,7 +91,7 @@ global flags:
                       or both, comma separated
   -header-url SOURCE  header source: woc:main or woc:test (the default on
                       mainnet and testnet), bhs:URL, arcade:URL,
-                      chaintracks:URL or a bridge URL
+                      chaintracks:URL, wallet:URL or a bridge URL
   -settle SPEC        broadcaster: arcade:main or arcade:test (the default
                       on mainnet and testnet), arcade:URL, arc:URL,
                       rpc:URL or tcp:host:port
