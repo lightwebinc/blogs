@@ -5,8 +5,15 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-09
+
 ### Changed
 
+- bcommon v0.50.0 (was v0.40.0). A header source may be a BRC-100 wallet:
+  `wallet:URL` asks the wallet's HTTP interface for the headers the wallet
+  itself follows, each held to its proof of work. A source's tip is
+  followed as it changes. No change to the records or the wire forms.
+- Documentation: what each party learns.
 - Documentation: the host pages lead with the Go module on overlay-engine,
   mounted when `OVERLAY_MODULES` names `blogs`.
 

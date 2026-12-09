@@ -115,7 +115,7 @@ On testnet the same commands take `-network test`. Put the settings in
 | Setting | What it is on the real network |
 | --- | --- |
 | Hosts (`hosts`) | your own ([docs/self-host.md](docs/self-host.md)), or anyone's that keeps your stream. In `mode = unicast` the producer submits to each; on the multicast plane (`mode = plane`, with `facade`) it submits once. The only setting with no default |
-| Header source (`header_url`) | `woc:main` by default; `bhs:URL` for a block-headers-service you run, `arcade:URL` for an arcade's header server, `chaintracks:URL` |
+| Header source (`header_url`) | `woc:main` by default; `bhs:URL` for a block-headers-service you run, `arcade:URL` for an arcade's header server, `chaintracks:URL`, `wallet:URL` for a BRC-100 wallet |
 | Chain view (`chain`) | `woc:main` by default; `asset:URL` for a node's asset API, or both (`asset:URL,woc:main`). `woc_key` and `woc_rate` carry a WhatsOnChain API key and its plan's rate, above the free 3 requests a second |
 | Broadcaster (`settle`) | `arcade:main` by default; `arcade:URL` for an arcade you run, `arc:URL` for an ARC service (`arcade_key` carries a bearer token where it wants one), `rpc:URL` for a node |
 | Fees (`fee_rate`, `fee_source`) | 100/1000 by default; `fee_source = arc` follows the broadcaster's published rate, bounded by `fee_min_rate` and `fee_max_rate` |
