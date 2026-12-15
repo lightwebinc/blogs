@@ -80,7 +80,7 @@ prints `warning: ...` and goes on.
 | `identity.json` | the identity key (mode 0600); the producer is this key |
 | `wallet.json` | the coin pool (mode 0600): fees for funding trees come from here |
 | `config` | the config file, when it is kept here |
-| `lock` | held while `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
+| `lock` | held while `init`, `stream new`, `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
 | `lease` | the host that uses the home ([below](#one-host-at-a-time)) |
 | `streams/<stream>/state.json` | one stream's state (mode 0600), written atomically before every publish |
 
@@ -124,7 +124,7 @@ host name each time it is made), sets `host_id` (`-host-id`,
 `BLOGS_HOST_ID`) to a value that stays the same across restarts, in the
 environment or a config file outside the home (a `host_id` in the home's own
 config moves with the home, and two hosts with one `host_id` are one host to
-the lease). A lease
+the lease; such a file is refused). A lease
 taken under a `host_id` is that identity's alone, so the first run with a
 new or changed `host_id` takes the lease with `-take-lease`.
 

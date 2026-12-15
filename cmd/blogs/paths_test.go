@@ -540,3 +540,37 @@ func TestAnInterruptDuringTheFinalWaitLeavesTheAnchorInFlight(t *testing.T) {
 	}
 	h.must("", "verify-interval", stream, producer, "1")
 }
+
+// TestInitAndStreamNewTakeTheLock: init and stream new write the home, so a
+// held home refuses them; stream list only reads.
+func TestInitAndStreamNewTakeTheLock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.must("", "init")
+	unlock, err := homelock.Lock(context.Background(), h.home, homelock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	h.want(h.run("", "init"), exitUsage, "another blogs command is using the home")
+	h.want(h.run("", "stream", "new", "held"), exitUsage, "another blogs command is using the home")
+	h.must("", "stream", "list")
+}
+
+// TestHostIDInTheHomesConfigIsRefused: a host_id in a config file inside
+// the home would move with the home; the environment and the flag are
+// taken.
+func TestHostIDInTheHomesConfigIsRefused(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.must("", "init")
+	if err := os.WriteFile(filepath.Join(h.home, "config"), []byte("host_id = instance-a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := h.run("", "stream", "list")
+	h.want(r, exitUsage, "BLOGS_HOST_ID")
+	h.want(r, exitUsage, "-host-id")
+	h.must("", "-host-id", "instance-a", "-take-lease", "stream", "new", "flag")
+	h.env["BLOGS_HOST_ID"] = "instance-a"
+	h.must("", "stream", "new", "env")
+}

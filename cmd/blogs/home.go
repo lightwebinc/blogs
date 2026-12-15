@@ -204,6 +204,16 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 	} else if len(pos) > 0 {
 		return usage("init takes no arguments")
 	}
+	// The lock is taken before the identity and pool are written, so two
+	// inits at once cannot each make an identity in one home.
+	if err := os.MkdirAll(g.cfg.Home, 0o700); err != nil {
+		return err
+	}
+	unlock, err := g.lockHome()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	e, err := bwallet.Create(g.cfg.Home, produce.Profile)
 	if errors.Is(err, bwallet.ErrIdentityExists) {
 		if e, err = g.openWallet(); err != nil {
@@ -507,6 +517,14 @@ func cmdStream(_ context.Context, g *global, args []string) error {
 	}
 	if len(pos) == 0 {
 		return usage("stream new <name> | stream list")
+	}
+	if pos[0] == "new" {
+		// A new stream writes the home's state: one writer at a time.
+		unlock, err := g.lockHome()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	e, err := g.openWallet()
 	if err != nil {

@@ -62,6 +62,10 @@ type Config struct {
 	// no lasting identity of its own (a container): a value that stays the
 	// same across restarts. Empty uses what the system reports.
 	HostID string
+	// HostIDFile is the config file HostID was read from, empty when it
+	// came from the environment, a flag or nowhere: a host id in a file
+	// inside the home would move with the home (CheckHostID).
+	HostIDFile string
 	// Hosts are the overlay hosts a reader asks, in order. In unicast mode
 	// they are also every host a producer submits to.
 	Hosts []string
@@ -319,12 +323,53 @@ func Load(path string, getenv func(string) string) (Config, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return c, err
 	}
+	fileHostID := vals["host_id"] != ""
 	for _, k := range Keys {
 		if v := getenv("BLOGS_" + strings.ToUpper(k)); v != "" {
 			vals[k] = v
+			if k == "host_id" {
+				fileHostID = false
+			}
 		}
 	}
-	return c.Apply(vals)
+	c, err := c.Apply(vals)
+	if err == nil && fileHostID {
+		c.HostIDFile = path
+	}
+	return c, err
+}
+
+// CheckHostID refuses a host_id read from a config file inside the home.
+// That file moves with the home, so every host that takes the home would
+// read the same host id, and the lease would tell them apart by nothing.
+func (c Config) CheckHostID() error {
+	if c.HostIDFile == "" {
+		return nil
+	}
+	if within(c.HostIDFile, c.Home) {
+		return fmt.Errorf("config: host_id is set in %s, inside the home %s, which moves with the home: two hosts would share one host id and the lease could not tell them apart. Set it with BLOGS_HOST_ID or -host-id, or in a config file outside the home", c.HostIDFile, c.Home)
+	}
+	return nil
+}
+
+// within reports whether path is dir or below it, comparing absolute
+// paths with symbolic links resolved where they exist.
+func within(path, dir string) bool {
+	resolve := func(p string) string {
+		if a, err := filepath.Abs(p); err == nil {
+			p = a
+		}
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		// The file may not exist yet: resolve its directory.
+		if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+			return filepath.Join(r, filepath.Base(p))
+		}
+		return p
+	}
+	rel, err := filepath.Rel(resolve(dir), resolve(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // Apply sets the given keys the same way for a file, the environment or
@@ -371,7 +416,7 @@ func (c Config) Apply(vals map[string]string) (Config, error) {
 		case "home":
 			c.Home = v
 		case "host_id":
-			c.HostID = v
+			c.HostID, c.HostIDFile = v, ""
 		case "hosts":
 			c.Hosts = nil
 			for _, h := range strings.Split(v, ",") {

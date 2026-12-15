@@ -12,7 +12,9 @@ until 1.0, a minor release may change the configuration.
   writes a lease naming its host, and a command on another host is refused
   until it is run once with `-take-lease`. A container sets `host_id`
   (`-host-id`, `BLOGS_HOST_ID`), a value that stays the same across
-  restarts. The lock is now taken before the coin pool is read.
+  restarts, set in the environment or a flag: a `host_id` in a config
+  file inside the home is refused. The lock is now taken before the coin
+  pool is read, and `init` and `stream new` take it too.
 
 ### Changed
 

@@ -278,6 +278,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 	cfg = cfg.WithDefaults()
+	if err := cfg.CheckHostID(); err != nil {
+		fmt.Fprintln(stderr, "blogs:", err)
+		return exitUsage
+	}
 	if err := checkHeaderSource(cfg.HeaderURL, cfg.Network); err != nil {
 		fmt.Fprintln(stderr, "blogs:", err)
 		return exitUsage

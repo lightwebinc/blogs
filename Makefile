@@ -201,7 +201,7 @@ docker-smoke: docker-build
 	@set -eu; img=$(IMAGE):$(VERSION); chain=$(DEVCHAIN_IMAGE):$(VERSION); id=blogs-smoke-$$$$; \
 	docker volume create $$id-home >/dev/null; docker volume create $$id-chain >/dev/null; docker network create $$id >/dev/null; \
 	trap 'docker rm -f $$id-chain >/dev/null 2>&1; docker network rm $$id >/dev/null 2>&1; docker volume rm -f $$id-home $$id-chain >/dev/null' EXIT; \
-	run() { docker run --rm --network none -v $$id-home:/home/nonroot/.blogs $$img "$$@"; }; \
+	run() { docker run --rm --network none -e BLOGS_HOST_ID=smoke -v $$id-home:/home/nonroot/.blogs $$img "$$@"; }; \
 	echo "== -version"; out=$$(run -version); echo "$$out"; \
 	[ "$$out" = "blogs $(VERSION)" ] || { echo "docker-smoke: want blogs $(VERSION)"; exit 1; }; \
 	echo "== help"; run help | head -1; \
@@ -213,7 +213,7 @@ docker-smoke: docker-build
 	rc=0; out=$$(run read smoke_abcdefghij $(SMOKE_KEY) 2>&1) || rc=$$?; echo "$$out"; \
 	[ "$$rc" = 2 ] && echo "$$out" | grep -q 'no overlay host configured' || { echo "docker-smoke: want exit 2 naming hosts, got $$rc"; exit 1; }; \
 	echo "== devchain"; docker run -d --name $$id-chain --network $$id -v $$id-chain:/var/lib/devchain $$chain >/dev/null; \
-	net() { docker run --rm --network $$id -v $$id-home:/home/nonroot/.blogs -e BLOGS_NETWORK=regtest \
+	net() { docker run --rm --network $$id -v $$id-home:/home/nonroot/.blogs -e BLOGS_HOST_ID=smoke -e BLOGS_NETWORK=regtest \
 		-e BLOGS_ASSET=http://$$id-chain:8080 -e BLOGS_RPC=http://$$id-chain:8080/rpc -e BLOGS_HEADER_URL=http://$$id-chain:8080 $$img "$$@"; }; \
 	for i in $$(seq 1 30); do net doctor 2>/dev/null | grep -q '^node .* tip 700$$' && break; sleep 1; done; \
 	echo "== fund on the devchain"; net fund -blocks 101; \
