@@ -80,7 +80,8 @@ prints `warning: ...` and goes on.
 | `identity.json` | the identity key (mode 0600); the producer is this key |
 | `wallet.json` | the coin pool (mode 0600): fees for funding trees come from here |
 | `config` | the config file, when it is kept here |
-| `lock` | held while `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
+| `lock` | held while `init`, `stream new`, `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
+| `lease` | the host that uses the home ([below](#one-host-at-a-time)) |
 | `streams/<stream>/state.json` | one stream's state (mode 0600), written atomically before every publish |
 
 A stream's state holds its head (`seq` and commitment), the carrier
@@ -97,6 +98,41 @@ time, because they share the coin pool; a second exits 2. To run several
 producers at once, give each its own home. The fund key is the embedded wallet's key under
 `[1, "blogs"]`, key id `fund`, counterparty `self`: only this home can
 derive it.
+
+### One host at a time
+
+A home holds coin and the record of what it spent, so it is used from one
+host at a time; two hosts would each spend what the other already spent.
+The `lock` excludes other commands on the same host only: it does not reach
+across hosts on a shared or synchronized file tree. So the first command
+that takes the lock also writes the file `lease`, naming this host, and the
+lease stays when the command ends. A command on another host is refused
+(exit 2) with the name of the host that holds the lease.
+
+To move a home to another host:
+
+1. Stop every command that uses it on the old host.
+2. Bring the files across (wait for the synchronized folder, or copy the
+   whole directory).
+3. Run the next command that takes the lock (`produce`, `anchor`, `sweep`,
+   `fund` or `ingest`) on the new host once with `-take-lease`, for example
+   `blogs -take-lease produce STREAM`. Later commands need no flag; `doctor`
+   only reads and takes nothing.
+
+A host with no lasting identity of its own, above all a container (a new
+host name each time it is made), sets `host_id` (`-host-id`,
+`BLOGS_HOST_ID`) to a value that stays the same across restarts, in the
+environment or a config file outside the home (a `host_id` in the home's own
+config moves with the home, and two hosts with one `host_id` are one host to
+the lease; such a file is refused). A lease
+taken under a `host_id` is that identity's alone, so the first run with a
+new or changed `host_id` takes the lease with `-take-lease`.
+
+The lease is a record, not an arbiter: two hosts that start on a home with
+no lease in the same moment can both succeed, and on a tree that is copied
+rather than shared a host sees the other's lease only once it has been
+copied. The rules are bcommon's
+[`homelock`](https://github.com/lightwebinc/bcommon/blob/main/docs/configuration.md#home-lock-homelock).
 
 ## Producing
 

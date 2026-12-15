@@ -78,11 +78,14 @@ services:
       - "127.0.0.1:${HOST_B_PORT:-8082}:8080"
 
   # The command, run with `docker compose run --rm -T blogs <command>`. Its
-  # home (identity, coin pool, streams) is the named volume `home`.
+  # home (identity, coin pool, streams) is the named volume `home`. Each run
+  # is a new container with a new host name and no machine identity, so a
+  # fixed BLOGS_HOST_ID keeps the home's lease this instance's.
   blogs:
     image: ${BLOGS_IMAGE:-ghcr.io/lightwebinc/blogs:latest}
     profiles: [cli]
     environment:
+      BLOGS_HOST_ID: quickstart-cli
       BLOGS_NETWORK: regtest
       BLOGS_MODE: unicast
       BLOGS_HOSTS: http://host-a:8080,http://host-b:8080

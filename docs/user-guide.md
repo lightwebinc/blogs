@@ -390,6 +390,7 @@ Common messages:
 | `facade must be configured ...` | 2 | Set `facade`, or `mode = unicast` with `hosts` |
 | `this home holds no stream S ...` | 2 | The stream's state is not in this home. Use the home that created it, or a new stream |
 | `another blogs command is using the home ...` | 2 | One producer per home at a time; wait, or give the other stream its own home |
+| `homelock: the home ... is leased to the host ...` | 2 | The home is used from another host. If nothing there uses it any more, run one command with `-take-lease` to move it here ([usage.md](usage.md#one-host-at-a-time)) |
 | ``batch funding tree: fee input: ... (run `blogs fund`: ...)`` | 2 | The coin pool is empty: pay the fund address and `blogs fund -beef FILE` or `blogs fund -txid TXID` |
 | `fee input: ...: N funding tree(s) signed for a coin of this home are not settled ...` | 2 | The pool's last coin is in a funding tree that has not mined yet. Run the command again once a block has passed, or fund again so the pool holds a second coin |
 | `seq N: publish: ...; the carrier is persisted and a later run publishes it` | 2 | The facade, or too few hosts, did not take it. Fix the endpoint and run `produce` or `anchor` again |

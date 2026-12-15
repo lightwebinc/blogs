@@ -183,3 +183,50 @@ func TestFeeSettings(t *testing.T) {
 		t.Errorf("fund_mined_only: %v %v", c.FundMinedOnly, err)
 	}
 }
+
+func TestCheckHostID(t *testing.T) {
+	home := t.TempDir()
+	in := filepath.Join(home, "config")
+	out := filepath.Join(t.TempDir(), "config")
+	for _, p := range []string{in, out} {
+		if err := os.WriteFile(p, []byte("host_id = a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := func(k string) string {
+		if k == "BLOGS_HOME" {
+			return home
+		}
+		return ""
+	}
+	load := func(path string, getenv func(string) string) Config {
+		c, err := Load(path, getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err = c.Apply(map[string]string{"home": home})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if err := load(in, env).CheckHostID(); err == nil || !strings.Contains(err.Error(), "BLOGS_HOST_ID") {
+		t.Fatalf("in the home: %v", err)
+	}
+	if err := load(out, env).CheckHostID(); err != nil {
+		t.Fatalf("outside the home: %v", err)
+	}
+	withEnv := func(k string) string {
+		if k == "BLOGS_HOST_ID" {
+			return "b"
+		}
+		return env(k)
+	}
+	if c := load(in, withEnv); c.CheckHostID() != nil || c.HostID != "b" {
+		t.Fatalf("env over the file: %+v %v", c.HostID, c.CheckHostID())
+	}
+	c := load(in, env)
+	if c, _ = c.Apply(map[string]string{"host_id": "c"}); c.CheckHostID() != nil {
+		t.Fatal("a flag over the file is refused")
+	}
+}

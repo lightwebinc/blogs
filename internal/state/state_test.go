@@ -141,20 +141,3 @@ func TestPendingTreeRecordsAreKeyedByTxidAndSaved(t *testing.T) {
 		t.Fatalf("%v", back.Unpublished)
 	}
 }
-
-func TestLockIsExclusive(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "lock")
-	unlock, err := Lock(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Lock(p); !errors.Is(err, ErrLocked) {
-		t.Fatalf("second lock: %v", err)
-	}
-	unlock()
-	again, err := Lock(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	again()
-}

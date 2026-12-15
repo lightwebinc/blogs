@@ -173,12 +173,13 @@ func cmdIngest(ctx context.Context, g *global, args []string) error {
 		opts[i] = o
 		cuts[i] = produce.Cut{MaxBytes: lf.maxBytes, MaxLines: lf.maxLines, MaxWait: lf.maxWait, MinGap: limits.Gap(lf.maxRate)}
 	}
-	w, err := g.openWallet()
+	unlock, err := g.lockHome()
 	if err != nil {
 		return err
 	}
-	unlock, err := g.lockHome()
+	w, err := g.openWallet()
 	if err != nil {
+		unlock()
 		return err
 	}
 	defer unlock()

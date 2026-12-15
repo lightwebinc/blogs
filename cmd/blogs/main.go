@@ -84,6 +84,11 @@ global flags:
   -config PATH        config file (default $BLOGS_HOME/config,
                       $XDG_CONFIG_HOME/blogs/config, ~/.blogs/config)
   -home DIR           producer home (default ~/.blogs)
+  -host-id ID         this host's identity for the home's lease, for a host
+                      with no lasting identity of its own (a container);
+                      keep it the same across restarts
+  -take-lease         move the home's lease to this host: once, after
+                      nothing on the host that holds it uses the home
   -hosts URLS         overlay hosts, comma separated: the hosts a reader
                       asks, and in mode unicast every host a producer submits to
   -chain SPEC         chain view: woc:main or woc:test (WhatsOnChain, the
@@ -147,12 +152,14 @@ func helpOrUsage(err error) error {
 
 // global is the resolved configuration and the shared flags.
 type global struct {
-	cfg     config.Config
-	verbose bool
-	stdin   io.Reader
-	stdout  io.Writer
-	stderr  io.Writer
-	getenv  func(string) string
+	cfg config.Config
+	// takeLease is -take-lease: move the home's lease to this host.
+	takeLease bool
+	verbose   bool
+	stdin     io.Reader
+	stdout    io.Writer
+	stderr    io.Writer
+	getenv    func(string) string
 	// sayMu serializes say: the sidecar says things from several
 	// goroutines.
 	sayMu sync.Mutex
@@ -202,6 +209,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	var (
 		cfgPath    = fs.String("config", "", "")
 		home       = fs.String("home", "", "")
+		hostID     = fs.String("host-id", "", "")
 		hosts      = fs.String("hosts", "", "")
 		chain      = fs.String("chain", "", "")
 		feeFloor   = fs.String("fee-floor", "", "")
@@ -210,6 +218,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		feeSource  = fs.String("fee-source", "", "")
 		headerURL  = fs.String("header-url", "", "")
 		settle     = fs.String("settle", "", "")
+		takeLease  = fs.Bool("take-lease", false, "")
 		mode       = fs.String("mode", "", "")
 		network    = fs.String("network", "", "")
 		quorum     = fs.String("quorum", "", "")
@@ -254,7 +263,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	over := map[string]string{}
 	for k, v := range map[string]string{"chain": *chain, "fee_floor": *feeFloor, "fee_max_rate": *feeMaxRate, "fee_rate": *feeRate,
-		"fee_source": *feeSource, "home": *home, "hosts": *hosts, "header_url": *headerURL, "mode": *mode, "network": *network,
+		"fee_source": *feeSource, "home": *home, "host_id": *hostID, "hosts": *hosts, "header_url": *headerURL, "mode": *mode, "network": *network,
 		"quorum": *quorum, "settle": *settle, "timeout": *timeout, "tx_source": *txSource} {
 		if v != "" {
 			over[k] = v
@@ -269,6 +278,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 	cfg = cfg.WithDefaults()
+	if err := cfg.CheckHostID(); err != nil {
+		fmt.Fprintln(stderr, "blogs:", err)
+		return exitUsage
+	}
 	if err := checkHeaderSource(cfg.HeaderURL, cfg.Network); err != nil {
 		fmt.Fprintln(stderr, "blogs:", err)
 		return exitUsage
@@ -277,7 +290,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "blogs:", err)
 		return exitUsage
 	}
-	g := &global{cfg: cfg, verbose: *verbose, stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv}
+	g := &global{cfg: cfg, takeLease: *takeLease, verbose: *verbose, stdin: stdin, stdout: stdout, stderr: stderr, getenv: getenv}
 	err = cmd(ctx, g, rest[1:])
 	var ee *exitError
 	switch {
