@@ -5,6 +5,20 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Added
+
+- A home is used from one host at a time. Besides the lock, which excludes
+  other commands on the same host, the first command that takes a home
+  writes a lease naming its host, and a command on another host is refused
+  until it is run once with `-take-lease`. A container sets `host_id`
+  (`-host-id`, `BLOGS_HOST_ID`), a value that stays the same across
+  restarts. The lock is now taken before the coin pool is read.
+
+### Changed
+
+- bcommon v0.51.0 (was v0.50.0), for its `homelock` package. Its
+  `resolve.IsPublic` also counts more reserved IPv6 prefixes as not public.
+
 ## 0.8.0 - 2026-12-09
 
 ### Changed

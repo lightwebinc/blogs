@@ -15,6 +15,8 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
+	"github.com/lightwebinc/bcommon/homelock"
+
 	"github.com/lightwebinc/blogs/internal/logrec"
 	"github.com/lightwebinc/blogs/internal/produce"
 	"github.com/lightwebinc/blogs/internal/state"
@@ -414,13 +416,40 @@ func TestProduceNeedsCoinAndTheHomeLock(t *testing.T) {
 	r := h.must("", "stream", "new", "empty")
 	stream := streamLine.FindStringSubmatch(r.stdout)[1]
 	h.want(h.run("a\n", append([]string{"produce", stream}, fast...)...), exitUsage, "run `blogs fund`")
-	unlock, err := state.Lock(filepath.Join(h.home, "lock"))
+	unlock, err := homelock.Lock(context.Background(), h.home, homelock.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
 	h.want(h.run("a\n", append([]string{"produce", stream}, fast...)...), exitUsage, "another blogs command is using the home")
 	h.want(h.run("", "fund", "-blocks", "1"), exitUsage, "another blogs command is using the home")
+}
+
+// TestHomeLease: a home leased to another host is refused, naming that host
+// and -take-lease; -take-lease moves the lease here; a lease taken under
+// -host-id is that identity's alone.
+func TestHomeLease(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.must("", "init")
+	other := `{"v":1,"host":"other.example","since":"2026-01-01T00:00:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(h.home, homelock.LeaseFile), []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.want(h.run("", "fund", "-blocks", "1"), exitUsage, `leased to the host "other.example"`)
+	h.want(h.run("", "fund", "-blocks", "1"), exitUsage, "-take-lease")
+	h.must("", "-take-lease", "fund", "-blocks", "1")
+	if l, err := homelock.ReadLease(h.home); err != nil || l.Host == "other.example" {
+		t.Fatalf("lease after -take-lease: %+v %v", l, err)
+	}
+	h.must("", "fund", "-blocks", "1")
+
+	h.must("", "-take-lease", "-host-id", "instance-a", "fund", "-blocks", "1")
+	h.must("", "-host-id", "instance-a", "fund", "-blocks", "1")
+	h.want(h.run("", "fund", "-blocks", "1"), exitUsage, "-take-lease")
+	h.want(h.run("", "-host-id", "instance-b", "fund", "-blocks", "1"), exitUsage, "-take-lease")
+	h.env["BLOGS_HOST_ID"] = "instance-a"
+	h.must("", "fund", "-blocks", "1")
 }
 
 // retriesForTest shortens the publish retry schedule and returns its

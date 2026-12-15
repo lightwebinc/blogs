@@ -58,6 +58,10 @@ type Config struct {
 	HeaderURL string
 	// Home is the producer's directory: identity, coin pool and streams.
 	Home string
+	// HostID is this host's identity for the home's lease, for a host with
+	// no lasting identity of its own (a container): a value that stays the
+	// same across restarts. Empty uses what the system reports.
+	HostID string
 	// Hosts are the overlay hosts a reader asks, in order. In unicast mode
 	// they are also every host a producer submits to.
 	Hosts []string
@@ -241,7 +245,7 @@ func Defaults() Config {
 // it is an error: a misspelled key that was silently ignored would leave a
 // setting at its default with no sign that the file was ever read.
 var Keys = []string{"arcade_key", "asset", "chain", "facade", "fee_dust", "fee_floor", "fee_max_rate", "fee_max_tx",
-	"fee_min_rate", "fee_policy_urls", "fee_rate", "fee_source", "fund_mined_only", "header_url", "home", "hosts", "mode",
+	"fee_min_rate", "fee_policy_urls", "fee_rate", "fee_source", "fund_mined_only", "header_url", "home", "host_id", "hosts", "mode",
 	"network", "object_bound", "originator", "quorum", "rpc", "rpc_pass", "rpc_user", "settle", "timeout", "tx_source", "woc_key", "woc_rate"}
 
 // ErrUnknownKey reports a key the grammar does not define.
@@ -366,6 +370,8 @@ func (c Config) Apply(vals map[string]string) (Config, error) {
 			c.HeaderURL = v
 		case "home":
 			c.Home = v
+		case "host_id":
+			c.HostID = v
 		case "hosts":
 			c.Hosts = nil
 			for _, h := range strings.Split(v, ",") {

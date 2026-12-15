@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,6 +19,7 @@ import (
 	"github.com/lightwebinc/bcommon/feepolicy"
 	"github.com/lightwebinc/bcommon/guard"
 	"github.com/lightwebinc/bcommon/headers"
+	"github.com/lightwebinc/bcommon/homelock"
 	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/publish"
@@ -44,13 +45,23 @@ func (g *global) openWallet() (*bwallet.Embedded, error) {
 }
 
 // lockHome takes the home's lock: one command that spends from the pool at
-// a time.
+// a time, on one host. It is taken before the wallet is opened, because the
+// pool is read into memory then and written back whole: a pool read before
+// the lock is one another command may spend in between. The lease names the
+// host that uses the home; another host is refused until -take-lease.
 func (g *global) lockHome() (func(), error) {
-	unlock, err := state.Lock(filepath.Join(g.cfg.Home, "lock"))
-	if errors.Is(err, state.ErrLocked) {
+	unlock, err := homelock.Lock(context.Background(), g.cfg.Home, homelock.Options{TakeLease: g.takeLease, Override: "-take-lease", HostID: g.cfg.HostID})
+	switch {
+	case errors.Is(err, homelock.ErrInUse):
 		return nil, usage("another blogs command is using the home %s (one produce, anchor or fund at a time; run another producer from another home)", g.cfg.Home)
+	case errors.Is(err, homelock.ErrLeased):
+		return nil, usage("%v", err)
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, usage("no producer home at %s (run `blogs init`)", g.cfg.Home)
+	case err != nil:
+		return nil, fmt.Errorf("lock the home %s: %w", g.cfg.Home, err)
 	}
-	return unlock, err
+	return unlock, nil
 }
 
 // node is the configured node, for coinbase on a regtest chain you run:
@@ -300,6 +311,11 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	if *blocks < 1 {
 		return usage("-blocks must be at least 1")
 	}
+	unlock, err := g.lockHome()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	e, err := g.openWallet()
 	if err != nil {
 		return err
@@ -315,11 +331,6 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := g.lockHome()
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	tip, err := asset.BestHeader(ctx)
 	if err != nil {
 		return fmt.Errorf("node tip: %w", err)
@@ -357,6 +368,11 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 			return usage("-txid %q is not a transaction id (64 lowercase hex characters)", termsafe.Abbrev(txid))
 		}
 	}
+	unlock, err := g.lockHome()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	e, err := g.openWallet()
 	if err != nil {
 		return err
@@ -394,11 +410,6 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 			im.Outputs[i].Coinbase = true
 		}
 	}
-	unlock, err := g.lockHome()
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	added, err := e.Pool.Add(im.Outputs...)
 	if err != nil {
 		return err

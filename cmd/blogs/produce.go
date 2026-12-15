@@ -124,12 +124,13 @@ func (g *global) engine(ctx context.Context, stream string, f *produceFlags, o p
 	if err := g.checkLimits(f, o, legs); err != nil {
 		return nil, nil, err
 	}
-	w, err := g.openWallet()
+	unlock, err := g.lockHome()
 	if err != nil {
 		return nil, nil, err
 	}
-	unlock, err := g.lockHome()
+	w, err := g.openWallet()
 	if err != nil {
+		unlock()
 		return nil, nil, err
 	}
 	e, err := g.openEngine(ctx, stream, f, o, w, legs)
