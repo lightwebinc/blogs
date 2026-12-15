@@ -121,7 +121,10 @@ To move a home to another host:
 
 A host with no lasting identity of its own, above all a container (a new
 host name each time it is made), sets `host_id` (`-host-id`,
-`BLOGS_HOST_ID`) to a value that stays the same across restarts. A lease
+`BLOGS_HOST_ID`) to a value that stays the same across restarts, in the
+environment or a config file outside the home (a `host_id` in the home's own
+config moves with the home, and two hosts with one `host_id` are one host to
+the lease). A lease
 taken under a `host_id` is that identity's alone, so the first run with a
 new or changed `host_id` takes the lease with `-take-lease`.
 

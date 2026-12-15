@@ -83,7 +83,7 @@ The backend forms these keys accept are bcommon's: see [chain views](https://git
 | `fund_mined_only` | `BLOGS_FUND_MINED_ONLY` | `false` | `true` refuses a payment `fund -beef` hands over that has not mined yet |
 | `header_url` | `BLOGS_HEADER_URL` | `woc:main`, `woc:test` by network (above) | the header source every proof is checked against: `woc:main`, `woc:test` (public WhatsOnChain), `bhs:URL` (a block-headers-service), `arcade:URL` (an arcade's header server), `chaintracks:URL`, `wallet:URL` (a BRC-100 wallet's HTTP interface: the headers the wallet itself follows, each held to its work), or an overlay bridge's base URL (native `/v1/root/<height>` and `/v1/tip`) |
 | `home` | `BLOGS_HOME` | `~/.blogs` | the producer home. `BLOGS_HOME` also moves the config file to `$BLOGS_HOME/config` |
-| `host_id` | `BLOGS_HOST_ID` | none | this host's identity for the home's lease ([usage.md](usage.md#one-host-at-a-time)), in place of the machine identifier and host name: for a host with no lasting identity of its own, above all a container. Keep it the same across restarts (the deployment's name for the instance) and different between instances. Hashed before it is written |
+| `host_id` | `BLOGS_HOST_ID` | none | this host's identity for the home's lease ([usage.md](usage.md#one-host-at-a-time)), in place of the machine identifier and host name: for a host with no lasting identity of its own, above all a container. Keep it the same across restarts (the deployment's name for the instance) and different between instances. Set it in the environment or a config file outside the home: the default config file is inside the home, which moves with it, and a `host_id` that moves makes two hosts one. Hashed before it is written |
 | `hosts` | `BLOGS_HOSTS` | none | the overlay hosts, comma separated, at most 16: the hosts a reader asks, in order; in mode `unicast` every host a producer submits to; in mode `plane` the hosts other than `facade` every sweep is also sent to directly |
 | `mode` | `BLOGS_MODE` | `plane` | `plane` or `unicast`: how a producer's objects reach the hosts ([unicast.md](unicast.md)) |
 | `network` | `BLOGS_NETWORK` | `main` | `main`, `test` or `regtest`: the fund address prefix, the header source's proof-of-work floor, and the defaults above. A `woc:` header source or chain view must name the same network |
@@ -307,16 +307,17 @@ variables, or mount a config file. The producer home is
 mode 0700, so a new named volume mounted there starts with the right owner:
 
 ```console
-$ docker run --rm -v blogs-home:/home/nonroot/.blogs ghcr.io/lightwebinc/blogs init
-$ docker run --rm -v blogs-home:/home/nonroot/.blogs ghcr.io/lightwebinc/blogs fund -txid 6f1e...a9c2
+$ docker run --rm -e BLOGS_HOST_ID=producer-1 -v blogs-home:/home/nonroot/.blogs ghcr.io/lightwebinc/blogs init
+$ docker run --rm -e BLOGS_HOST_ID=producer-1 -v blogs-home:/home/nonroot/.blogs ghcr.io/lightwebinc/blogs fund -txid 6f1e...a9c2
 ```
 
 A bind mount keeps the host directory's owner instead: make it writable by
 uid 65532, or run with `--user`.
 
-A container made again has a new host name and no machine identity, so the
-home's lease would refuse it: set `BLOGS_HOST_ID` to a value that stays the
-same for this instance (`-e BLOGS_HOST_ID=producer-1`), and run once with
+Each `docker run --rm` is a new container, with a new host name and no
+machine identity, so the home's lease would refuse the second one: set
+`BLOGS_HOST_ID` to a value that stays the same for this instance, as above,
+and run once with
 `-take-lease` when an existing home first gets one
 ([usage.md](usage.md#one-host-at-a-time)).
 
