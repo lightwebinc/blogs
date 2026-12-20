@@ -185,6 +185,7 @@ func (g *global) openEngine(ctx context.Context, stream string, f *produceFlags,
 		return nil, err
 	}
 	o.Funder = w.Signer()
+	o.Check = w.recheck(g.cfg.Timeout)
 	e, err := produce.New(st, signer, w.Pool, legs, o)
 	if err != nil {
 		return nil, usage("%v", err)

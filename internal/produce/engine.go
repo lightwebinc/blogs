@@ -107,11 +107,18 @@ type Options struct {
 	Wait time.Duration
 	// Funder is the home's own key: the one the coin pool is locked to,
 	// which pays every fee input and takes every change output back into
-	// the pool. A stream under a key of its own (docs/spec.md section 13)
+	// the pool. A stream under a key of its own (docs/spec.md section 6.1)
 	// signs its records, trees and anchors with that key and pays from the
 	// home's pool through Funder. Nil is the stream's signer: a stream made
 	// under the home's identity key.
 	Funder *bwallet.Signer
+	// Check, when set, is asked before each batch and each anchor is
+	// built; an error stops the run before anything is signed. A home
+	// whose key is held by a wallet of its own sets it to hold that wallet
+	// to the identity key the home pinned for the whole of a run that may
+	// last days: a wallet switched to another identity meanwhile would
+	// sign under a key the stream does not name.
+	Check func(context.Context) error
 }
 
 // Legs are the endpoints a producer talks to. Objects go to exactly one of
@@ -448,6 +455,9 @@ func (e *Engine) Publish(ctx context.Context, b Batch) error {
 }
 
 func (e *Engine) publishOne(ctx context.Context, b Batch, content []byte) error {
+	if err := e.check(ctx); err != nil {
+		return err
+	}
 	if e.St.Pending != "" {
 		if err := e.Resume(ctx); err != nil {
 			return err
@@ -629,6 +639,14 @@ func (e *Engine) Tick(ctx context.Context, force bool) error {
 	return e.anchor(ctx)
 }
 
+// check asks Options.Check, when set.
+func (e *Engine) check(ctx context.Context) error {
+	if e.Opts.Check == nil {
+		return nil
+	}
+	return e.Opts.Check(ctx)
+}
+
 // anchorBatches is the most batches one anchor covers.
 func (e *Engine) anchorBatches() int {
 	if n := e.Opts.AnchorBatches; n > 0 && n < logrec.MaxIntervalBatches {
@@ -661,6 +679,9 @@ func (e *Engine) Drain(ctx context.Context) error {
 // anchor builds the next anchor over the unanchored batches, persists it,
 // and hands it to the settlement leg.
 func (e *Engine) anchor(ctx context.Context) error {
+	if err := e.check(ctx); err != nil {
+		return err
+	}
 	st := e.St
 	count := min(len(st.Unanchored), e.anchorBatches())
 	cs := make([][32]byte, count)

@@ -99,7 +99,8 @@ refuses a stream the home does not hold, and the answer is a new stream
 from `stream new`.
 
 One `produce`, `anchor`, `sweep`, `fund`, `withdraw` or `ingest` runs per
-home at a time, because they share the coin pool; a second exits 2. To run
+home at a time, because they share the coin pool; a second waits up to
+30 seconds for the first, then exits 2. To run
 several producers at once, give each its own home. The fund key is the
 home wallet's key under `[1, "blogs"]`, key id `fund`, counterparty `self`:
 only the holder of the identity key can derive it.
@@ -111,7 +112,9 @@ this machine (loopback only): `http://` for the wallet wire, `json+http://`
 for a desktop wallet's JSON interface (BSV Desktop). `init` writes no key;
 it pins the identity key the wallet answers in `keyholder.json`, and every
 later command refuses a wallet that answers another (exit 1), and a home
-with a pin opened without `wallet` set (exit 2). The coin pool stays in the
+with a pin opened without `wallet` set (exit 2). `produce` and `ingest`,
+which may run for days, ask the wallet again before each batch and anchor,
+and stop before signing if it answers another identity key. The coin pool stays in the
 home (`wallet.json`), as on an embedded home.
 
 Each stream's producer key is made from the wallet (`contextkey`), and the
@@ -280,10 +283,23 @@ change, and hands back the payment, which is taken as `fund -beef` takes
 it. A payment the wallet made and did not hand over, or one that spends
 the wallet's own change not yet mined, is not lost: it is at the fund
 address, and `fund -txid TXID` takes it once it has a block (exit 3 says
-so, with the txid). While the wallet waits for its user to approve, up to
-5 minutes, the command says so and holds the home. Any other blogs command
-on the home (a producer too) says it is waiting for the home and waits up
-to 5 minutes 30 seconds, rather than failing at once.
+so, with the txid). The wallet is asked to pay before the home is locked:
+while it waits for its user to approve, up to 5 minutes, the command says
+so and holds nothing, so a producer runs on. The lock is taken only to take
+the payment into the pool; a run stopped between the two is finished with
+`fund -txid TXID`. A producer already running holds the home for as long as
+it runs, so `fund -pay` checks the lock first and says so before anything
+is paid. A payment of another amount than SATS is taken as it was paid,
+with a warning naming its txid, and the command exits 1.
+
+`fund -pay` and `withdraw` ask the wallet for its identity key. On a home
+whose key a wallet holds, the wallet must be that one (the pin), or the
+command is refused (exit 1); `-wallet-any` goes ahead with a warning. On
+an embedded home the command says which identity it pays from or to.
+
+A command that finds the home held by another (a `fund` or `withdraw`
+taking its payment, which takes moments) says it is waiting and waits up
+to 30 seconds, rather than failing at once.
 
 Either adds every output paying the fund address to the pool. A payment
 that pays nothing to the fund address, one not mined where only a mined one
@@ -315,17 +331,23 @@ answers. It takes no address and no key, so it pays no one else.
 
 - **Only free coin.** Mined pool coins locked to the home's fund key. A
   stream's funding trees, coin a command has taken, and payments or change
-  not mined yet stay. With no `-sats` every free coin is paid, less the fee;
-  `-sats N` pays N and keeps the change, which the pool holds until it mines.
+  not mined yet stay, and so does a coin a record still names: one an
+  unsent withdrawal spends, the fee coin of a funding tree signed and not
+  yet adopted, and the fee coin of a sweep in flight. With no `-sats` every
+  free coin is paid, less the fee; `-sats N` pays N and keeps the change,
+  which the pool holds until it mines. When the signed payment's fee is more
+  than the coins chosen cover, one more coin is added, once.
 - **Nothing without `-yes`.** Without it, `withdraw` prints what it would pay.
 - **Recorded first.** With `-yes` the withdrawal is written to
-  `withdrawals/<txid>.json` before its coins leave the pool and before it is
-  sent, then handed to the wallet (`internalizeAction`). A hand-over that
+  `withdrawals/<txid>.json`, its coins leave the pool in the same step,
+  and it is sent, then handed to the wallet (`internalizeAction`). A hand-over that
   fails loses nothing: the payment is on chain, and `withdraw -redeliver
   TXID` hands it over again, only to the wallet it pays and never one the
   network refused (exit 3 names the command).
 - **A stopped run.** A withdrawal recorded and not sent is sent by the next
-  `withdraw -yes` (or `-redeliver`), and `doctor` lists it. One whose coin
+  `withdraw -yes` (or `-redeliver`), and `doctor` lists it. Until then no
+  command spends its coins: each command that locks the home takes them
+  out of the pool, should a stop have left them there. One whose coin
   another transaction spent meanwhile is refused (exit 1), marked so, and its
   other coins go back to the pool.
 - **Under the home lock and lease**, like every spend.

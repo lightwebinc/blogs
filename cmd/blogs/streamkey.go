@@ -17,7 +17,7 @@ import (
 const indexApp = "blogs"
 
 // streamLabel is the context label of a stream's producer key,
-// "blogs/stream/<stream>" (docs/spec.md section 13). Frozen: another label
+// "blogs/stream/<stream>" (docs/spec.md section 6.1). Frozen: another label
 // makes another key, and the stream's records name the old one.
 func streamLabel(stream string) (string, error) {
 	return contextkey.Label("blogs", "stream", stream)

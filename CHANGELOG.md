@@ -28,9 +28,19 @@ until 1.0, a minor release may change the configuration.
 
 ### Changed
 
-- A command that finds the home held by another waits for it, up to 5
-  minutes 30 seconds, and says so (`fund -pay` holds the home while the
-  wallet waits for its user). It failed at once before.
+- A command that finds the home held by another waits for it, up to 30
+  seconds, and says so. It failed at once before.
+- `fund -pay` asks the wallet to pay before it locks the home, and locks it
+  only to take the payment; a stop in between is finished with `fund -txid`.
+  A payment of another amount is taken, warned, and exits 1.
+- `fund -pay` and `withdraw` hold the wallet to the home's pin;
+  `-wallet-any` uses another, with a warning. On a home whose key a wallet
+  holds, `produce` and `ingest` ask the wallet again before each batch and
+  anchor, and stop on another identity key.
+- `withdraw` takes a withdrawal's coins out of the pool in the step that
+  records it, and pays no coin a record still names (an unsent withdrawal,
+  a pending funding tree, a sweep in flight). A signed payment whose fee the
+  chosen coins do not cover takes one more coin, once.
 - `scripts/plane-demo.env.example` reads headers from the host's bheaderd
   (`http://127.0.0.1:8090`); the bridge's header API it named is retired.
 

@@ -31,7 +31,8 @@ import (
 // payer is a BRC-100 wallet for the tests: its createAction pays the one
 // output asked for from a matured coinbase of its own key, signed and
 // unmined, and answers the Atomic BEEF with the proven parent. refuse makes
-// it answer an error instead; astray pays its own key instead.
+// it answer an error instead; astray pays its own key instead; short pays
+// that many satoshis less than asked.
 type payer struct {
 	wallet.Interface
 	chain  *testchain.Chain
@@ -39,7 +40,15 @@ type payer struct {
 	coins  []string
 	refuse error
 	astray bool
+	short  uint64
 	last   string
+}
+
+func (p *payer) GetPublicKey(_ context.Context, args wallet.GetPublicKeyArgs, _ string) (*wallet.GetPublicKeyResult, error) {
+	if !args.IdentityKey {
+		return nil, errors.New("payer: identity key only")
+	}
+	return &wallet.GetPublicKeyResult{PublicKey: p.key.PubKey()}, nil
 }
 
 func newPayer(t *testing.T, c *testchain.Chain) *payer {
@@ -93,7 +102,7 @@ func (p *payer) CreateAction(_ context.Context, args wallet.CreateActionArgs, _ 
 	if p.astray {
 		to = back
 	}
-	tx.AddOutput(&transaction.TransactionOutput{Satoshis: o.Satoshis, LockingScript: to})
+	tx.AddOutput(&transaction.TransactionOutput{Satoshis: o.Satoshis - p.short, LockingScript: to})
 	tx.AddOutput(&transaction.TransactionOutput{Satoshis: src.Outputs[0].Satoshis - o.Satoshis - 1000, LockingScript: back})
 	if err := tx.Sign(); err != nil {
 		return nil, err
@@ -214,6 +223,13 @@ func TestFundPayFromWallet(t *testing.T) {
 	h.want(h.run("", "fund", "-pay", "100000"), exitUsage, "the user said no")
 	w.refuse, w.astray = nil, true
 	h.want(h.run("", "fund", "-pay", "100000"), exitRefused, "pays nothing to the fund address")
+	// Another amount is taken as it was paid, said, and fails the run.
+	w.astray, w.short = false, 1000
+	r = h.run("", "fund", "-pay", "100000")
+	h.want(r, exitRefused, "not the 100000 asked for")
+	if !strings.Contains(r.stderr, "WARNING") || !strings.Contains(r.stdout, "imported 1 of 1 output(s)") {
+		t.Fatalf("a short payment is not taken and warned:\n%s\n%s", r.stdout, r.stderr)
+	}
 }
 
 // withdraw: a preview spends nothing; -sats pays that much to the wallet's
@@ -320,6 +336,38 @@ func TestWithdrawAStoppedRun(t *testing.T) {
 	if n.Sent || h.chain.Tx(n.Txid) != nil {
 		t.Fatalf("stopped before sending, and sent: %+v", n)
 	}
+	// A stop between the record and taking its coins out of the pool
+	// leaves them there: no preview counts them, and the next command
+	// that locks the home takes them out.
+	pool, err := bwallet.OpenPool(h.home, produce.Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range n.Coins {
+		if err := pool.Return(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	named, err := spokenFor(h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range n.Coins {
+		if !named[c.Outpoint()] {
+			t.Fatalf("coin %s of an unsent withdrawal is free to withdraw", c.Outpoint())
+		}
+	}
+	h.must("", "withdraw", "-wallet", payURL)
+	if pool, err = bwallet.OpenPool(h.home, produce.Profile); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range pool.Outputs() {
+		for _, c := range n.Coins {
+			if o.Outpoint() == c.Outpoint() {
+				t.Fatalf("coin %s of an unsent withdrawal is back in the pool", c.Outpoint())
+			}
+		}
+	}
 	if d := h.must("", "doctor").stdout; !strings.Contains(d, "recorded and NOT SENT") {
 		t.Fatalf("doctor:\n%s", d)
 	}
@@ -384,6 +432,11 @@ func TestWireHomeProduces(t *testing.T) {
 	wire := time.Since(start)
 	h.must("", "read", stream, producer)
 
+	// withdraw pays only the pinned wallet, unless -wallet-any.
+	usePayer(t, newTaker(t))
+	h.want(h.run("", "withdraw", "-wallet", payURL), exitRefused, "pass -wallet-any")
+	h.want(h.run("", "withdraw", "-wallet", payURL, "-wallet-any"), exitOK, "WARNING: -wallet-any")
+
 	// The same on an embedded home.
 	h2 := newHarness(t)
 	s2, _ := h2.producer()
@@ -407,4 +460,31 @@ func TestWireHomeProduces(t *testing.T) {
 	h.want(h.run("", "stream", "list"), exitUsage, "keeps its key in a wallet of its own")
 	h.env["BLOGS_WALLET"] = "wire:http://192.0.2.1:3321"
 	h.want(h.run("", "doctor"), exitUsage, "loopback")
+}
+
+// A wire home's producer asks its wallet for the identity key before each
+// batch and anchor, and stops on another one; an embedded home asks
+// nothing.
+func TestRecheckHoldsThePin(t *testing.T) {
+	a, err := bwallet.Create(t.TempDir(), produce.Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := bwallet.Create(t.TempDir(), produce.Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Signer()
+	w := &homeWallet{signer: s, Wire: "http://127.0.0.1:3321"}
+	check := w.recheck(time.Second)
+	if err := check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.Interface = b.Signer().Interface
+	if err := check(context.Background()); err == nil || !strings.Contains(err.Error(), "now answers identity key") {
+		t.Fatalf("another identity: %v", err)
+	}
+	if (&homeWallet{signer: s}).recheck(time.Second) != nil {
+		t.Fatal("an embedded home rechecks")
+	}
 }

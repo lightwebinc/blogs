@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
@@ -25,6 +26,8 @@ import (
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/publish"
 	"github.com/lightwebinc/bcommon/walletfund"
+
+	"github.com/lightwebinc/blogs/internal/state"
 )
 
 const withdrawHelp = `usage: blogs withdraw [-wallet URL] [-sats N] [-yes]
@@ -134,6 +137,72 @@ func withdrawals(home string) ([]*withdrawal, error) {
 	return out, nil
 }
 
+// unsent reports whether a withdrawal is recorded and neither sent nor
+// refused: its coins are the withdrawal's, out of the pool.
+func (n *withdrawal) unsent() bool { return !n.Sent && n.Refused == "" }
+
+// holdWithdrawn takes out of the pool every coin a recorded, unsent
+// withdrawal spends, for a command that holds the home's lock. A run that
+// stopped between the record and taking its coins out leaves them in the
+// pool; no produce, anchor or sweep may spend one, since the next withdraw
+// -yes sends the withdrawal.
+func holdWithdrawn(home string, pool *bwallet.Pool) error {
+	all, err := withdrawals(home)
+	if err != nil {
+		return err
+	}
+	for _, n := range all {
+		if !n.unsent() {
+			continue
+		}
+		for _, o := range n.Coins {
+			if _, err := pool.Remove(o); err != nil {
+				return fmt.Errorf("withdrawal %s: take its coin %s out of the pool: %w", n.Txid, o.Outpoint(), err)
+			}
+		}
+	}
+	return nil
+}
+
+// spokenFor are the outpoints of pool coins a record still names: those an
+// unsent withdrawal spends, the fee coin of a funding tree signed and not
+// adopted (a coin given back while its record waits one more command in
+// case the tree reaches the chain), and the fee coin of a sweep in flight.
+// A withdrawal pays none of them, nor counts them in its preview.
+func spokenFor(home string) (map[string]bool, error) {
+	out := map[string]bool{}
+	all, err := withdrawals(home)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range all {
+		if n.unsent() {
+			for _, o := range n.Coins {
+				out[o.Outpoint()] = true
+			}
+		}
+	}
+	streams, err := state.List(home)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range streams {
+		st, err := state.Load(home, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range st.PendingTrees {
+			out[p.Coin.Outpoint()] = true
+		}
+		for _, sw := range st.Sweeps {
+			if sw.InFlight() && sw.Fee != nil {
+				out[sw.Fee.Outpoint()] = true
+			}
+		}
+	}
+	return out, nil
+}
+
 // derivationToken is a BRC-29 derivation part: padded base64, as a wallet
 // re-encodes it.
 func derivationToken() (string, error) {
@@ -161,6 +230,7 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	sats := fs.Uint64("sats", 0, "pay this many satoshis and keep the change (default every free coin, less the fee)")
 	yes := fs.Bool("yes", false, "pay; without it, print what would be paid and spend nothing")
 	redeliver := fs.String("redeliver", "", "hand an earlier withdrawal to the wallet again, by its txid; spends nothing new")
+	fs.BoolVar(&g.walletAny, "wallet-any", false, "on a home pinned to a wallet: pay another wallet (warns)")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
@@ -181,6 +251,9 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	recipient, err := walletfund.Identity(ctx, w, g.cfg.Originator)
 	if err != nil {
 		return fmt.Errorf("the wallet at %s: %w", url, err)
+	}
+	if err := g.holdToPin(recipient, url, "withdraw"); err != nil {
+		return err
 	}
 	chain, _, err := g.chain()
 	if err != nil {
@@ -242,8 +315,15 @@ func (wd *withdrawer) free(ctx context.Context) ([]bwallet.Output, error) {
 	if err != nil {
 		return nil, err
 	}
+	named, err := spokenFor(wd.g.cfg.Home)
+	if err != nil {
+		return nil, err
+	}
 	var out []bwallet.Output
 	for _, o := range wd.e.Pool.Outputs() {
+		if named[o.Outpoint()] {
+			continue
+		}
 		if !o.Unproven && o.Derivation == nil && o.LockingScript == fund.String() && o.Spendable(tip) {
 			out = append(out, o)
 		}
@@ -362,29 +442,24 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	if err != nil {
 		return err
 	}
-	tx := transaction.NewTransaction()
-	for _, o := range coins {
-		p, err := wd.parent(ctx, o)
-		if err != nil {
-			return err
-		}
-		tx.AddInput(&transaction.TransactionInput{SourceTXID: p.TxID(), SourceTxOutIndex: o.Vout, SourceTransaction: p,
-			SequenceNumber: transaction.MaxTxInSequenceNum, UnlockingScriptTemplate: e.Signer().FundUnlocker()})
-	}
-	tx.AddOutput(&transaction.TransactionOutput{Satoshis: pay, LockingScript: dest})
 	change, err := e.Signer().FundScript()
 	if err != nil {
 		return err
 	}
-	if sats != 0 {
-		tx.AddOutput(&transaction.TransactionOutput{LockingScript: change})
-	}
-	// The fee is measured on the signed transaction.
-	if err := tx.Sign(); err != nil {
-		return err
-	}
-	if fee, err = policy.For(tx.Size() + 2*len(coins)); err != nil {
-		return err
+	// The fee is measured on the signed transaction. When it is more than
+	// the estimate the coins chosen cover, one more free coin is added and
+	// the payment built again, once.
+	var tx *transaction.Transaction
+	for try := 0; ; try++ {
+		if tx, fee, err = wd.build(ctx, coins, dest, change, pay, sats != 0); err != nil {
+			return err
+		}
+		if sats == 0 || total >= sats+fee || try > 0 || len(coins) == len(free) {
+			break
+		}
+		next := free[len(coins)]
+		coins, total = append(coins, next), total+next.Satoshis
+		g.say("the signed payment's fee, %d satoshis, is more than the coins chosen cover: adding coin %s and building it again", fee, next.Outpoint())
 	}
 	if sats == 0 {
 		if total < fee+dust {
@@ -419,6 +494,12 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 	if err := writeWithdrawal(g.cfg.Home, n); err != nil {
 		return err
 	}
+	// Its coins leave the pool in the same step; a run stopped between the
+	// two leaves them for the next locked command to take out
+	// (holdWithdrawn).
+	if err := holdWithdrawn(g.cfg.Home, e.Pool); err != nil {
+		return err
+	}
 	if testKill != nil {
 		testKill("withdrawal recorded")
 	}
@@ -432,6 +513,34 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 // testKill, when a test sets it, is called at the named points of a
 // withdrawal, to stop the run there.
 var testKill func(at string)
+
+// build signs a withdrawal spending coins: pay to dest, and with change an
+// output back to the fund script, both amounts to be set by the caller. It
+// answers the fee the signed transaction's size needs.
+func (wd *withdrawer) build(ctx context.Context, coins []bwallet.Output, dest, change *script.Script, pay uint64, withChange bool) (*transaction.Transaction, uint64, error) {
+	e := wd.e
+	tx := transaction.NewTransaction()
+	for _, o := range coins {
+		p, err := wd.parent(ctx, o)
+		if err != nil {
+			return nil, 0, err
+		}
+		tx.AddInput(&transaction.TransactionInput{SourceTXID: p.TxID(), SourceTxOutIndex: o.Vout, SourceTransaction: p,
+			SequenceNumber: transaction.MaxTxInSequenceNum, UnlockingScriptTemplate: e.Signer().FundUnlocker()})
+	}
+	tx.AddOutput(&transaction.TransactionOutput{Satoshis: pay, LockingScript: dest})
+	if withChange {
+		tx.AddOutput(&transaction.TransactionOutput{LockingScript: change})
+	}
+	if err := tx.Sign(); err != nil {
+		return nil, 0, err
+	}
+	fee, err := wd.fees.For(tx.Size() + 2*len(coins))
+	if err != nil {
+		return nil, 0, err
+	}
+	return tx, fee, nil
+}
 
 // changeOf is what a withdrawal pays back to the home.
 func changeOf(n *withdrawal) uint64 {

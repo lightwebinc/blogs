@@ -51,6 +51,28 @@ type homeWallet struct {
 	Wire string
 }
 
+// recheck is a check that the wallet holding the key still answers the
+// identity key the home was opened under, for produce and ingest to ask at
+// each batch and anchor; nil for an embedded home.
+func (w *homeWallet) recheck(timeout time.Duration) func(context.Context) error {
+	if w.Wire == "" {
+		return nil
+	}
+	want := hex.EncodeToString(w.signer.Identity.Compressed())
+	return func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		id, err := wirewallet.IdentityKeyOf(ctx, w.signer.Interface, w.signer.Originator)
+		if err != nil {
+			return fmt.Errorf("the wallet at %s, asked for its identity key before signing: %w", w.Wire, err)
+		}
+		if got := hex.EncodeToString(id.Compressed()); got != want {
+			return refused("the wallet at %s now answers identity key %s, and this home is pinned to %s: stopped before signing anything under another key", w.Wire, got, want)
+		}
+		return nil
+	}
+}
+
 // Signer is the identity key's wallet.
 func (w *homeWallet) Signer() *bwallet.Signer { return w.signer }
 
@@ -115,6 +137,11 @@ func (g *global) openWallet() (*homeWallet, error) {
 		}
 		e.Originator = g.cfg.Originator
 		e.Mainnet = mainnet
+		if g.locked {
+			if err := holdWithdrawn(g.cfg.Home, e.Pool); err != nil {
+				return nil, err
+			}
+		}
 		return &homeWallet{signer: e.Signer(), Pool: e.Pool}, nil
 	}
 	b, err := os.ReadFile(filepath.Join(g.cfg.Home, keyholderFile))
@@ -137,6 +164,11 @@ func (g *global) openWallet() (*homeWallet, error) {
 	pool, err := bwallet.OpenPool(g.cfg.Home, produce.Profile)
 	if err != nil {
 		return nil, fmt.Errorf("open the producer home %s: %w", g.cfg.Home, err)
+	}
+	if g.locked {
+		if err := holdWithdrawn(g.cfg.Home, pool); err != nil {
+			return nil, err
+		}
 	}
 	s := &bwallet.Signer{Interface: w, Identity: id, Originator: g.cfg.Originator, Mainnet: mainnet, Profile: produce.Profile}
 	return &homeWallet{signer: s, Pool: pool, Wire: g.cfg.WireURL()}, nil
@@ -206,14 +238,15 @@ func writeFileAtomic(path string, data []byte) error {
 // host that uses the home; another host is refused until -take-lease.
 //
 // A home another command holds is waited for, up to lockWait, and the wait
-// is said: fund -pay holds the home while the wallet waits for its user to
-// approve, so a producer started meanwhile waits for it and says so rather
-// than failing.
+// is said: a fund or withdraw that is importing or recording holds it for
+// moments, so a producer started meanwhile waits for it and says so rather
+// than failing. No command holds the lock while a wallet waits for its user
+// to approve: fund -pay asks the wallet to pay before it takes the lock.
 func (g *global) lockHome() (func(), error) {
 	opt := homelock.Options{TakeLease: g.takeLease, Override: "-take-lease", HostID: g.cfg.HostID}
 	unlock, err := homelock.Lock(context.Background(), g.cfg.Home, opt)
 	if errors.Is(err, homelock.ErrInUse) {
-		g.say("the home %s is in use by another blogs command (a fund -pay may be waiting for the wallet to approve): waiting up to %s for it", g.cfg.Home, lockWait)
+		g.say("the home %s is in use by another blogs command: waiting up to %s for it", g.cfg.Home, lockWait)
 		opt.Wait = lockWait
 		unlock, err = homelock.Lock(context.Background(), g.cfg.Home, opt)
 	}
@@ -227,7 +260,11 @@ func (g *global) lockHome() (func(), error) {
 	case err != nil:
 		return nil, fmt.Errorf("lock the home %s: %w", g.cfg.Home, err)
 	}
-	return unlock, nil
+	g.locked = true
+	return func() {
+		g.locked = false
+		unlock()
+	}, nil
 }
 
 // node is the configured node, for coinbase on a regtest chain you run:
@@ -491,6 +528,7 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	minedOnly := fs.Bool("mined-only", g.cfg.FundMinedOnly, "with -beef: refuse a payment that has not mined yet (config key fund_mined_only)")
 	paySats := fs.Uint64("pay", 0, "have a BRC-100 wallet pay this many satoshis to the fund address, and take the payment")
 	walletURL := fs.String("wallet", "", "with -pay: the wallet that pays (default wallet_url, or the wallet holding the home's key); loopback only")
+	fs.BoolVar(&g.walletAny, "wallet-any", false, "with -pay, on a home pinned to a wallet: pay from another wallet (warns)")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {

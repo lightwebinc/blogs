@@ -193,6 +193,7 @@ Flags may follow the positional arguments. `blogs <command> -h` prints them.
 | --- | --- | --- |
 | `-pay SATS` | none | have a BRC-100 wallet on this machine pay SATS to the fund address and take the payment |
 | `-wallet URL` | `wallet_url` | with `-pay`: the wallet that pays, loopback only |
+| `-wallet-any` | off | with `-pay`, on a home whose key a wallet holds: pay from another wallet than the pinned one, with a warning |
 | `-beef FILE` | none | import the payment to the fund address from its BEEF, binary or hex, as your wallet hands it over (`-` reads standard input): how a producer on mainnet or testnet is funded, with no lookup |
 | `-mined-only` | `fund_mined_only` | with `-beef`: refuse a payment that has not mined yet |
 | `-txid TXID` | none | import this mined payment to the fund address, read with its proof from the chain view |
@@ -205,6 +206,7 @@ Flags may follow the positional arguments. `blogs <command> -h` prints them.
 | Flag | Default | |
 | --- | --- | --- |
 | `-wallet URL` | `wallet_url` | the wallet paid, loopback only |
+| `-wallet-any` | off | on a home whose key a wallet holds: pay another wallet than the pinned one, with a warning |
 | `-sats N` | every free coin, less the fee | pay N satoshis and keep the change |
 | `-yes` | off | pay; without it, print what would be paid |
 | `-redeliver TXID` | none | hand a recorded withdrawal to the wallet again (sent first if it was not); takes no `-sats` or `-yes` |

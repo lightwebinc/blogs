@@ -160,11 +160,17 @@ type global struct {
 	cfg config.Config
 	// takeLease is -take-lease: move the home's lease to this host.
 	takeLease bool
-	verbose   bool
-	stdin     io.Reader
-	stdout    io.Writer
-	stderr    io.Writer
-	getenv    func(string) string
+	// walletAny is -wallet-any: a payment may go through a wallet other
+	// than the one a home on a wallet of its own is pinned to, with a
+	// warning.
+	walletAny bool
+	// locked is set while this command holds the home's lock.
+	locked  bool
+	verbose bool
+	stdin   io.Reader
+	stdout  io.Writer
+	stderr  io.Writer
+	getenv  func(string) string
 	// sayMu serializes say: the sidecar says things from several
 	// goroutines.
 	sayMu sync.Mutex
