@@ -287,7 +287,10 @@ address, and `fund -txid TXID` takes it once it has a block (exit 3 says
 so, with the txid). The wallet is asked to pay before the home is locked:
 while it waits for its user to approve, up to 5 minutes, the command holds
 nothing. The lock is taken only to take the payment into the pool; a run
-stopped between the two is finished with `fund -txid TXID`.
+stopped between the two is finished with `fund -txid TXID`. On success it
+names the payment's txid. A payment taken before its block is held in the
+pool; the next `produce` or `withdraw` records its proof once it mines, and
+`fund -txid TXID` on it does the same.
 
 **Topping up a running producer.** `produce` and `ingest` hold the home
 for as long as they run, and every `fund` (`-pay`, `-txid`, `-beef`) needs
@@ -338,12 +341,17 @@ answers. It takes no address and no key, so it pays no one else.
 
 - **Only free coin.** Mined pool coins locked to the home's fund key. A
   stream's funding trees, coin a command has taken, and payments or change
-  not mined yet stay, and so does a coin a record still names: one an
+  not mined yet stay (a held payment that has mined is taken in first, so
+  it is paid), and so does a coin a record still names: one an
   unsent withdrawal spends, the fee coin of a funding tree signed and not
   yet adopted, and the fee coin of a sweep in flight. With no `-sats` every
   free coin is paid, less the fee; `-sats N` pays N and keeps the change,
   which the pool holds until it mines. When the signed payment's fee is more
   than the coins chosen cover, one more coin is added, once.
+- **The rate, not a token's floor.** A withdrawal pays the network's rate
+  with a floor of 1 satoshi and keeps change of 15 satoshis or more, where
+  `fee_floor` and `fee_dust` are not set: a one-coin withdrawal pays about
+  20 satoshis.
 - **Nothing without `-yes`.** Without it, `withdraw` prints what it would pay.
 - **Recorded first.** With `-yes` the withdrawal is written to
   `withdrawals/<txid>.json`, its coins leave the pool in the same step,

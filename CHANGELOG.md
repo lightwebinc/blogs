@@ -3,6 +3,24 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.12.0 - 2026-12-20
+
+### Fixed
+
+- A payment held until it mines (`fund -pay` from a wallet paying from coin
+  with no block yet, or `fund -beef`) now becomes free coin for `withdraw`:
+  `withdraw` collects the proof of each held payment first, checked against
+  the header source, as `produce` does. Before, a home that only funded and
+  withdrew kept such a payment for good.
+- `fund -txid TXID` on a payment the pool already holds takes it in once it
+  mines (it records the proof), and says when it has no block yet. Before,
+  it added nothing.
+- `withdraw` pays the network's rate with a floor of 1 satoshi and keeps
+  change of 15 satoshis or more (the payment fees ruled for O26), where
+  `fee_floor` and `fee_dust` are not set: a one-coin withdrawal paid the
+  100 satoshi floor of a token's transaction.
+- `fund -pay` names the payment's txid when it succeeds.
+
 ## 0.11.0 - 2026-12-20
 
 ### Added

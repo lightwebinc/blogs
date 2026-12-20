@@ -255,7 +255,7 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	if err := g.holdToPin(recipient, url, "withdraw"); err != nil {
 		return err
 	}
-	chain, _, err := g.chain()
+	chain, hc, err := g.chain()
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 		RPCUser: g.cfg.RPCUser, RPCPass: g.cfg.RPCPass, RPCID: "blogs", Spends: chain}); err != nil {
 		return usage("settle %s: %v", g.cfg.Settle, err)
 	}
-	if wd.fees, _, err = g.fees(ctx, wd.arcade); err != nil {
+	if wd.fees, err = g.paymentFees(ctx, wd.arcade); err != nil {
 		return err
 	}
 	unlock, err := g.lockHome()
@@ -281,6 +281,11 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	if *redeliver != "" {
 		return wd.redeliver(ctx, w, url, recipient, *redeliver)
 	}
+	// A payment held until it mines (fund -pay or fund -beef from a wallet
+	// paying from coin with no block yet) becomes free coin only once its
+	// proof is recorded: collected here, as produce does, so a home that
+	// only funds and withdraws does not keep it for good.
+	g.collectHeld(ctx, wd.e.Pool, chain, hc)
 	if *yes {
 		// A withdrawal a stopped run recorded and did not send is sent
 		// first, or its coins given back.

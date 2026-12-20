@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -337,6 +338,78 @@ func (g *global) fees(ctx context.Context, arcade *publish.Arcade) (f mint.Fees,
 	return f, from, nil
 }
 
+// payFloor and payDust are the fee floor and the dust threshold of a plain
+// payment (a withdrawal), as ruled for payments (O26): floor 1 satoshi,
+// change of 15 or more kept. The default policy's floor and dust are 100,
+// padding for a token's transaction, whose fee coin is sized ahead of
+// signing; a payment's fee is measured on the signed transaction, so that
+// padding is only cost (a one-coin withdrawal paid 100 where the rate asks
+// about 20).
+const (
+	payFloor = 1
+	payDust  = 15
+)
+
+// paymentFees is the fee policy for a transaction that only moves coin:
+// the policy in force with its floor and dust lowered to payFloor and
+// payDust where the configuration does not set them. A floor or dust the
+// operator set stands.
+func (g *global) paymentFees(ctx context.Context, arcade *publish.Arcade) (mint.Fees, error) {
+	f, _, err := g.fees(ctx, arcade)
+	if err != nil {
+		return f, err
+	}
+	fc, err := g.cfg.FeeConfig()
+	if err != nil {
+		return f, usage("%v", err)
+	}
+	if fc.Floor == nil && f.Floor > payFloor {
+		f.Floor = payFloor
+	}
+	if fc.Dust == nil {
+		if d := f.Dust; d == 0 || d > payDust {
+			f.Dust = payDust
+		}
+	}
+	return f, nil
+}
+
+// collectHeld records the proof of each payment the pool holds with no
+// block yet (all of them, or only the txids named), once the chain view
+// has one that holds against the header source. It returns the outputs
+// made spendable. A payment with no block yet, or one whose proof does not
+// check, stays held and is asked about again by a later command.
+func (g *global) collectHeld(ctx context.Context, pool *bwallet.Pool, chain nodeapi.ProofSource, hc *headers.Client, only ...string) int {
+	n := 0
+	for _, txid := range pool.UnprovenTxids() {
+		if len(only) > 0 && !slices.Contains(only, txid) {
+			continue
+		}
+		mp, height, err := chain.Proof(ctx, txid)
+		if err != nil || mp == nil {
+			continue
+		}
+		id, err := chainhash.NewHashFromHex(txid)
+		if err != nil {
+			continue
+		}
+		if ok, err := mp.Verify(ctx, id, hc); err != nil || !ok {
+			g.say("payment %s: the chain view's proof does not check against the header source now; it stays held", txid)
+			continue
+		}
+		k, err := pool.Prove(txid, mp.Hex(), height)
+		if err != nil {
+			g.say("payment %s mined, and its proof was not recorded (asked again on the next run): %v", txid, err)
+			continue
+		}
+		if k > 0 {
+			g.say("payment %s mined at height %d: %d coin(s) ready", txid, height, k)
+		}
+		n += k
+	}
+	return n
+}
+
 // legs are the endpoints a producer publishes and settles through. The
 // hosts and the facade have no default; the chain view, header source and
 // broadcaster default to the public services on mainnet and testnet.
@@ -647,6 +720,16 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 		chain, hc, err := g.chain()
 		if err != nil {
 			return err
+		}
+		// A payment the pool already holds, waiting for its block, is
+		// taken in by recording its proof: importing it again would add
+		// nothing.
+		if slices.Contains(e.Pool.UnprovenTxids(), txid) {
+			if n := g.collectHeld(ctx, e.Pool, chain, hc, txid); n > 0 {
+				_, _ = fmt.Fprintf(g.stdout, "payment %s mined: %d output(s) ready; pool %d output(s), %d sat\n", txid, n, e.Pool.Count(), e.Pool.Balance())
+				return nil
+			}
+			return incomplete("payment %s is held in the pool and has no block yet: run blogs fund -txid %s again once it mines", txid, txid)
 		}
 		if im, err = bwallet.ImportTxid(ctx, txid, fund, chain, hc); err != nil {
 			return g.importError(err, false)
