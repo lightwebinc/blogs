@@ -780,7 +780,7 @@ func (g *global) addImport(e *homeWallet, im *bwallet.Import) error {
 	addr, _ := e.FundAddress()
 	at := fmt.Sprintf("mined at height %d", im.Height)
 	if !im.Mined {
-		at = "not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects"
+		at = "not mined yet: held until its proof arrives, which the next produce, anchor, sweep or withdraw collects"
 	}
 	fmt.Fprintf(g.stdout, "imported %d of %d output(s) paying %s, %d sat, %s; pool %d output(s), %d sat\n",
 		added, len(im.Outputs), addr, im.Sats, at, e.Pool.Count(), e.Pool.Balance())

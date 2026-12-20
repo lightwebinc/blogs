@@ -91,7 +91,7 @@ func (g *global) holdToPin(id, url, use string) error {
 // to copy an address into a wallet and a txid back. The wallet can make
 // the payment itself, choose its coins and keep its change; blogs takes
 // what it answers. A payment not mined yet is held in the pool until its
-// proof arrives, which the next produce, anchor or sweep collects.
+// proof arrives, which the next produce, anchor, sweep or withdraw collects.
 //
 // The wallet pays before the home is locked: the lock is taken only to
 // import the payment and add it to the pool, so a producer never waits on
