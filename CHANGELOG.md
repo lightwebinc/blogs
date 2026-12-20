@@ -24,7 +24,7 @@ until 1.0, a minor release may change the configuration.
 
 ### Changed
 
-- bcommon v0.58.1 (was v0.51.0), for `contextkey` and `principal`.
+- bcommon v0.59.0 (was v0.51.0), for `contextkey` and `principal`.
 - The Go package `produce`: `Options.Funder` is the key the coin pool is
   locked to, which pays every fee and takes every change output; nil is the
   stream's own signer, as before.
