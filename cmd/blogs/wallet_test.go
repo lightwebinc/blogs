@@ -516,8 +516,9 @@ func TestHeldPaymentWithdrawn(t *testing.T) {
 	if !strings.Contains(r.stdout, "the wallet took withdrawal") || !strings.Contains(r.stderr, "coin(s) ready") || len(tk.took) != 1 {
 		t.Fatalf("withdraw after the payment mined:\n%s\n%s (took %v)", r.stdout, r.stderr, tk.took)
 	}
-	if fee := 200000 - tk.took[0]; fee == 0 || fee >= 100 {
-		t.Fatalf("a one-coin withdrawal paid a fee of %d", fee)
+	// One input, one output: about 191 bytes at 100 sat/1000 bytes.
+	if fee := 200000 - tk.took[0]; fee != 20 {
+		t.Fatalf("a one-coin withdrawal paid a fee of %d, not 20", fee)
 	}
 
 	// fund -txid on a payment the pool holds takes it in once it mines.
@@ -535,5 +536,73 @@ func TestHeldPaymentWithdrawn(t *testing.T) {
 	}
 	if d := h.must("", "doctor").stdout; strings.Contains(d, "held until mined") {
 		t.Fatalf("doctor after fund -txid:\n%s", d)
+	}
+}
+
+// A held payment whose chain-view proof does not check against the header
+// source stays held: withdraw finds no free coin, and fund -txid says the
+// proof does not check, not that there is no block. Once the chain view
+// answers a proof that checks, the coin is free.
+func TestHeldPaymentBadProof(t *testing.T) {
+	h := newHarness(t)
+	h.must("", "init")
+	w := newPayer(t, h.chain)
+	usePayer(t, w)
+	payTxid := regexp.MustCompile(`paid by the wallet at \S+ in ([0-9a-f]{64})`)
+
+	h.chain.SetHold(true)
+	r := h.must("", "fund", "-pay", "200000", "-wallet", payURL)
+	m := payTxid.FindStringSubmatch(r.stdout + r.stderr)
+	if m == nil {
+		t.Fatalf("fund -pay:\n%s\n%s", r.stdout, r.stderr)
+	}
+	h.mu.Lock()
+	h.badProof = map[string]bool{m[1]: true}
+	h.mu.Unlock()
+	h.chain.Mine()
+	h.chain.SetHold(false)
+
+	tk := newTaker(t)
+	usePayer(t, tk)
+	r = h.run("", "withdraw", "-wallet", payURL, "-yes")
+	h.want(r, exitRefused, "no free coin")
+	if !strings.Contains(r.stderr, "does not check against the header source") || len(tk.took) != 0 {
+		t.Fatalf("withdraw on a bad proof:\n%s (took %v)", r.stderr, tk.took)
+	}
+	h.want(h.run("", "fund", "-txid", m[1]), exitIncomplete, "does not check against the header source")
+	if d := h.must("", "doctor").stdout; !strings.Contains(d, "held until mined") {
+		t.Fatalf("doctor with a bad proof:\n%s", d)
+	}
+	h.mu.Lock()
+	h.badProof = nil
+	h.mu.Unlock()
+	if r := h.must("", "withdraw", "-wallet", payURL, "-yes"); !strings.Contains(r.stdout, "the wallet took withdrawal") || len(tk.took) != 1 {
+		t.Fatalf("withdraw once the proof checks:\n%s\n%s (took %v)", r.stdout, r.stderr, tk.took)
+	}
+}
+
+// An operator's fee_floor stands for a withdrawal; a -sats near the top of
+// uint64 is refused, not wrapped into a small sum that passes.
+func TestWithdrawFloorAndHugeSats(t *testing.T) {
+	h := newHarness(t)
+	h.must("", "init")
+	w := newPayer(t, h.chain)
+	usePayer(t, w)
+	h.must("", "fund", "-pay", "200000", "-wallet", payURL)
+	h.chain.Mine()
+
+	tk := newTaker(t)
+	usePayer(t, tk)
+	h.want(h.run("", "withdraw", "-wallet", payURL, "-sats", "18446744073709551600", "-yes"), exitRefused, "cannot pay")
+	h.want(h.run("", "withdraw", "-wallet", payURL, "-sats", "18446744073709551600"), exitRefused, "cannot pay")
+	if len(tk.took) != 0 {
+		t.Fatalf("a refused withdrawal paid: %v", tk.took)
+	}
+	h.env["BLOGS_FEE_FLOOR"] = "100"
+	if r := h.must("", "withdraw", "-wallet", payURL, "-yes"); !strings.Contains(r.stdout, "the wallet took withdrawal") || len(tk.took) != 1 {
+		t.Fatalf("withdraw:\n%s\n%s (took %v)", r.stdout, r.stderr, tk.took)
+	}
+	if fee := 200000 - tk.took[0]; fee < 100 {
+		t.Fatalf("fee_floor 100 and a withdrawal paid a fee of %d", fee)
 	}
 }

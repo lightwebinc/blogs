@@ -285,7 +285,9 @@ func cmdWithdraw(ctx context.Context, g *global, args []string) error {
 	// paying from coin with no block yet) becomes free coin only once its
 	// proof is recorded: collected here, as produce does, so a home that
 	// only funds and withdraws does not keep it for good.
-	g.collectHeld(ctx, wd.e.Pool, chain, hc)
+	if _, _, err := g.collectHeld(ctx, wd.e.Pool, chain, hc); err != nil {
+		return err
+	}
 	if *yes {
 		// A withdrawal a stopped run recorded and did not send is sent
 		// first, or its coins given back.
@@ -390,6 +392,13 @@ func withdrawalSize(n int, change bool) int {
 	return 10 + n*(148+2) + outs*34
 }
 
+// covers reports whether total pays sats and fee, with no sum that can
+// wrap: a -sats near the top of uint64 would wrap sats+fee to a small
+// number and pass a check written as total >= sats+fee.
+func covers(total, sats, fee uint64) bool {
+	return sats <= total && fee <= total-sats
+}
+
 // withdraw builds, records, sends and hands over one withdrawal.
 func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, recipient string, sats uint64, yes bool) error {
 	g, e := wd.g, wd.e
@@ -412,7 +421,7 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		if fee, err = policy.For(withdrawalSize(len(coins), sats != 0)); err != nil {
 			return err
 		}
-		if sats != 0 && total >= sats+fee {
+		if sats != 0 && covers(total, sats, fee) {
 			break
 		}
 	}
@@ -421,7 +430,7 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		return refused("the pool holds no free coin to withdraw (funding trees, coin taken by a command, and coin waiting for a block stay); pool %d output(s), %d sat", e.Pool.Count(), e.Pool.Balance())
 	case sats == 0 && total <= fee+dust:
 		return refused("the free coin, %d satoshis, does not pay its own fee of %d satoshis", total, fee)
-	case sats != 0 && total < sats+fee:
+	case sats != 0 && !covers(total, sats, fee):
 		return refused("the free coin, %d satoshis, cannot pay %d satoshis and the fee of %d", total, sats, fee)
 	}
 	pay := sats
@@ -459,7 +468,7 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		if tx, fee, err = wd.build(ctx, coins, dest, change, pay, sats != 0); err != nil {
 			return err
 		}
-		if sats == 0 || total >= sats+fee || try > 0 || len(coins) == len(free) {
+		if sats == 0 || covers(total, sats, fee) || try > 0 || len(coins) == len(free) {
 			break
 		}
 		next := free[len(coins)]
@@ -472,7 +481,7 @@ func (wd *withdrawer) withdraw(ctx context.Context, w wallet.Interface, url, rec
 		}
 		tx.Outputs[0].Satoshis = total - fee
 	} else {
-		if total < sats+fee {
+		if !covers(total, sats, fee) {
 			return refused("the free coin, %d satoshis, cannot pay %d satoshis and the fee of %d", total, sats, fee)
 		}
 		if rest := total - sats - fee; rest >= dust && rest > 0 {

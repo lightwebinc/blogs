@@ -20,6 +20,12 @@ until 1.0, a minor release may change the configuration.
   `fee_floor` and `fee_dust` are not set: a one-coin withdrawal paid the
   100 satoshi floor of a token's transaction.
 - `fund -pay` names the payment's txid when it succeeds.
+- `withdraw -sats N` with N near the top of the 64-bit range is refused;
+  the sum of N and the fee wrapped to a small number and passed the check.
+- A held payment whose proof does not check against the header source
+  stays held, and `fund -txid` says so rather than "no block yet". A proof
+  that checks and cannot be recorded stops the command before anything is
+  spent.
 
 ## 0.11.0 - 2026-12-20
 

@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/blogs/internal/state"
 	"github.com/lightwebinc/blogs/internal/testchain"
 )
@@ -28,13 +32,40 @@ type harness struct {
 	env    map[string]string
 	// identity is the home's identity key, once producer has run init.
 	identity string
+
+	mu sync.Mutex
+	// badProof names mined txids whose proof the chain view answers with a
+	// path that is well formed and names the txid, and does not reach the
+	// block's root: a proof the header source must refuse.
+	badProof map[string]bool
+}
+
+// serveChain is the chain, answering a bad proof for the txids badProof
+// names.
+func (h *harness) serveChain(w http.ResponseWriter, r *http.Request) {
+	if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/merkle_proof/"); ok {
+		h.mu.Lock()
+		bad := h.badProof[id]
+		h.mu.Unlock()
+		if _, height, mined := h.chain.Proof(id); bad && mined {
+			txid, _ := chainhash.NewHashFromHex(id)
+			other := chainhash.DoubleHashH([]byte("not the sibling"))
+			yes := true
+			mp := &transaction.MerklePath{BlockHeight: height, Path: [][]*transaction.PathElement{{
+				{Offset: 0, Hash: txid, Txid: &yes}, {Offset: 1, Hash: &other},
+			}}}
+			_, _ = w.Write(mp.Bytes())
+			return
+		}
+	}
+	h.chain.ServeHTTP(w, r)
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, home: filepath.Join(t.TempDir(), "home"), chain: testchain.New(700)}
 	h.host = testchain.NewHost(h.chain)
-	h.chainS = httptest.NewServer(h.chain)
+	h.chainS = httptest.NewServer(http.HandlerFunc(h.serveChain))
 	h.hostS = httptest.NewServer(h.host)
 	t.Cleanup(h.chainS.Close)
 	t.Cleanup(h.hostS.Close)

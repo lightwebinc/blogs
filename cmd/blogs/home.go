@@ -18,6 +18,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	base58 "github.com/bsv-blockchain/go-sdk/compat/base58"
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
+	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/lightwebinc/bcommon/bwallet"
@@ -377,37 +378,49 @@ func (g *global) paymentFees(ctx context.Context, arcade *publish.Arcade) (mint.
 // collectHeld records the proof of each payment the pool holds with no
 // block yet (all of them, or only the txids named), once the chain view
 // has one that holds against the header source. It returns the outputs
-// made spendable. A payment with no block yet, or one whose proof does not
-// check, stays held and is asked about again by a later command.
-func (g *global) collectHeld(ctx context.Context, pool *bwallet.Pool, chain nodeapi.ProofSource, hc *headers.Client, only ...string) int {
-	n := 0
+// made spendable and the txids whose proof the chain view gave and the
+// header source did not confirm. A payment with no block yet, or one whose
+// proof does not check, stays held and is asked about again by a later
+// command. A proof that checks and cannot be recorded stops the run: the
+// pool in memory may then differ from the pool on disk, so nothing may be
+// spent from it.
+func (g *global) collectHeld(ctx context.Context, pool *bwallet.Pool, chain nodeapi.ProofSource, hc chaintracker.ChainTracker, only ...string) (n int, unchecked []string, err error) {
 	for _, txid := range pool.UnprovenTxids() {
 		if len(only) > 0 && !slices.Contains(only, txid) {
 			continue
 		}
-		mp, height, err := chain.Proof(ctx, txid)
-		if err != nil || mp == nil {
+		mp, height, perr := chain.Proof(ctx, txid)
+		if errors.Is(perr, nodeapi.ErrProofRefused) {
+			// The chain view checks the proof it serves against the
+			// header source itself, and refused this one.
+			g.say("payment %s: the chain view's proof does not check against the header source; it stays held", txid)
+			unchecked = append(unchecked, txid)
 			continue
 		}
-		id, err := chainhash.NewHashFromHex(txid)
-		if err != nil {
+		if perr != nil || mp == nil {
 			continue
 		}
-		if ok, err := mp.Verify(ctx, id, hc); err != nil || !ok {
-			g.say("payment %s: the chain view's proof does not check against the header source now; it stays held", txid)
+		id, herr := chainhash.NewHashFromHex(txid)
+		if herr != nil {
 			continue
 		}
-		k, err := pool.Prove(txid, mp.Hex(), height)
-		if err != nil {
-			g.say("payment %s mined, and its proof was not recorded (asked again on the next run): %v", txid, err)
+		// Checked again here: a chain view that does not check what it
+		// serves must not make a coin spendable either.
+		if ok, verr := mp.Verify(ctx, id, hc); verr != nil || !ok {
+			g.say("payment %s: the chain view's proof does not check against the header source; it stays held", txid)
+			unchecked = append(unchecked, txid)
 			continue
+		}
+		k, perr := pool.Prove(txid, mp.Hex(), height)
+		if perr != nil {
+			return n, unchecked, fmt.Errorf("payment %s mined, and its proof could not be recorded (nothing is spent; run again): %w", txid, perr)
 		}
 		if k > 0 {
 			g.say("payment %s mined at height %d: %d coin(s) ready", txid, height, k)
 		}
 		n += k
 	}
-	return n
+	return n, unchecked, nil
 }
 
 // legs are the endpoints a producer publishes and settles through. The
@@ -725,9 +738,15 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 		// taken in by recording its proof: importing it again would add
 		// nothing.
 		if slices.Contains(e.Pool.UnprovenTxids(), txid) {
-			if n := g.collectHeld(ctx, e.Pool, chain, hc, txid); n > 0 {
+			n, unchecked, err := g.collectHeld(ctx, e.Pool, chain, hc, txid)
+			switch {
+			case err != nil:
+				return err
+			case n > 0:
 				_, _ = fmt.Fprintf(g.stdout, "payment %s mined: %d output(s) ready; pool %d output(s), %d sat\n", txid, n, e.Pool.Count(), e.Pool.Balance())
 				return nil
+			case len(unchecked) > 0:
+				return incomplete("payment %s is held in the pool, and the chain view's proof of it does not check against the header source: it stays held; run blogs fund -txid %s again later", txid, txid)
 			}
 			return incomplete("payment %s is held in the pool and has no block yet: run blogs fund -txid %s again once it mines", txid, txid)
 		}
