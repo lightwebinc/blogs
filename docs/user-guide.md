@@ -135,7 +135,7 @@ way every output paying the fund address goes into the coin pool:
 
 ```console
 $ blogs fund -beef payment.beef
-imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects; pool 1 output(s), 50000 sat
+imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor, sweep or withdraw collects; pool 1 output(s), 50000 sat
 $ blogs fund -txid 6f1e...a9c2
 imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, mined at height 970061; pool 1 output(s), 50000 sat
 $ blogs stream new app
@@ -154,7 +154,7 @@ takes the payment, then start it again:
 
 ```console
 $ blogs fund -pay 50000 -wallet json+http://127.0.0.1:3321
-imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects; pool 1 output(s), 50000 sat
+imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor, sweep or withdraw collects; pool 1 output(s), 50000 sat
 ```
 
 Set `wallet_url` in the config to leave out `-wallet`. `blogs withdraw`
