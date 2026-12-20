@@ -26,18 +26,18 @@ func streamLabel(stream string) (string, error) {
 // contextSigner views a context key as a Signer: it signs the stream's
 // records, trees and anchors, and holds no coin (the home's pool pays,
 // through the home's own Signer).
-func contextSigner(k *contextkey.Key, w *bwallet.Embedded) *bwallet.Signer {
-	return &bwallet.Signer{Interface: k.Wallet, Identity: k.Public, Originator: w.Originator, Mainnet: w.Mainnet, Profile: produce.Profile}
+func contextSigner(k *contextkey.Key, w *homeWallet) *bwallet.Signer {
+	return &bwallet.Signer{Interface: k.Wallet, Identity: k.Public, Originator: w.Originator(), Mainnet: w.Mainnet(), Profile: produce.Profile}
 }
 
 // newStreamKey makes the producer key of a new stream from the home's
 // wallet.
-func newStreamKey(ctx context.Context, w *bwallet.Embedded, stream string) (*contextkey.Key, string, error) {
+func newStreamKey(ctx context.Context, w *homeWallet, stream string) (*contextkey.Key, string, error) {
 	label, err := streamLabel(stream)
 	if err != nil {
 		return nil, "", fmt.Errorf("stream %s: %w", stream, err)
 	}
-	k, err := contextkey.Derive(ctx, w, w.Originator, label)
+	k, err := contextkey.Derive(ctx, w.Wallet(), w.Originator(), label)
 	if err != nil {
 		return nil, "", fmt.Errorf("stream %s: producer key: %w", stream, err)
 	}
@@ -47,14 +47,14 @@ func newStreamKey(ctx context.Context, w *bwallet.Embedded, stream string) (*con
 // streamSigner is the Signer of a stream: the home's for a stream made
 // under the home's identity key, else the context key its label makes,
 // which must be the key the stream recorded.
-func streamSigner(ctx context.Context, w *bwallet.Embedded, st *state.Stream) (*bwallet.Signer, error) {
+func streamSigner(ctx context.Context, w *homeWallet, st *state.Stream) (*bwallet.Signer, error) {
 	if st.Label == "" {
 		return w.Signer(), nil
 	}
 	if want, err := streamLabel(st.Stream); err != nil || want != st.Label {
 		return nil, fmt.Errorf("stream %s: state names label %q, not this stream's", st.Stream, st.Label)
 	}
-	k, err := contextkey.Derive(ctx, w, w.Originator, st.Label)
+	k, err := contextkey.Derive(ctx, w.Wallet(), w.Originator(), st.Label)
 	if err != nil {
 		return nil, fmt.Errorf("stream %s: producer key: %w", st.Stream, err)
 	}
@@ -68,8 +68,8 @@ func streamSigner(ctx context.Context, w *bwallet.Embedded, st *state.Stream) (*
 // (bcommon principal, the wallet's organization of one in borg). Nothing
 // reaches a chain here: borg's index verbs, run with -app-home on this
 // home, commit the queue. It is best effort: the stream exists either way.
-func indexStream(ctx context.Context, w *bwallet.Embedded, home, stream string, k *contextkey.Key) error {
-	p, err := principal.Ensure(ctx, principal.Options{Wallet: w, Originator: w.Originator, Home: home})
+func indexStream(ctx context.Context, w *homeWallet, home, stream string, k *contextkey.Key) error {
+	p, err := principal.Ensure(ctx, principal.Options{Wallet: w.Wallet(), Originator: w.Originator(), Home: home})
 	if err != nil {
 		return err
 	}

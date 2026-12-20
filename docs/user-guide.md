@@ -146,6 +146,21 @@ host     BLOGS_STREAMS=app_qzxkvbmwtr=03b10c5...
 $ tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 ```
 
+With a BRC-100 wallet on the same machine (BSV Desktop, or any wallet on
+a loopback URL), blogs can ask it to pay and take the payment in one step.
+The wallet asks you to approve, picks its coins and keeps its change:
+
+```console
+$ blogs fund -pay 50000 -wallet json+http://127.0.0.1:3321
+imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects; pool 1 output(s), 50000 sat
+```
+
+Set `wallet_url` in the config to leave out `-wallet`. `blogs withdraw`
+pays the pool's free coin back to that wallet: it prints what it would pay,
+and pays with `-yes`. Coin in a stream's funding trees stays. To keep the
+identity key itself in the wallet rather than in the home, set `wallet =
+wire:<URL>` before `blogs init` ([usage.md](usage.md#a-key-held-by-a-wallet)).
+
 `blogs fund` with no `-txid` or `-beef` (and its `-blocks`, `-batch` and `-rescan`
 flags) mines coinbase instead. That is coinbase: only on a regtest chain you
 run (development and tests), such as the local development sandbox in

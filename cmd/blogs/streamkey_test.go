@@ -37,10 +37,11 @@ func TestAStreamHasAKeyOfItsOwn(t *testing.T) {
 		}
 	}
 
-	w, err := bwallet.Open(h.home, produce.Profile)
+	e, err := bwallet.Open(h.home, produce.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
+	w := &homeWallet{signer: e.Signer(), Pool: e.Pool}
 	ctx := context.Background()
 	k, label, err := newStreamKey(ctx, w, a)
 	if err != nil || k.Hex() != ka || label != "blogs/stream/"+a {

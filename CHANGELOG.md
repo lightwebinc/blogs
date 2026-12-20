@@ -3,6 +3,39 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.11.0 - 2026-12-20
+
+### Added
+
+- `fund -pay SATS [-wallet URL]`: a BRC-100 wallet on this machine
+  (loopback only; `json+http://` for BSV Desktop, `http://` for the wallet
+  wire) pays the fund address and hands the payment over, which is taken
+  as `fund -beef` takes it. No more copying an address out and a txid back.
+- `withdraw [-sats N] [-yes]`: pays the pool's free coin (mined coins locked
+  to the fund key; never a stream's funding trees, coin a command took, or
+  anything unmined) back to that wallet as a BRC-29 payment to its identity
+  key. It takes no address or key, spends nothing without `-yes`, records
+  the withdrawal in `withdrawals/<txid>.json` before its coins leave the
+  pool and before it is sent, and `-redeliver TXID` hands it to the wallet
+  again. A withdrawal a stopped run recorded and did not send is sent by
+  the next `withdraw -yes`.
+- `wallet = wire:<URL>`: the identity key stays in a BRC-100 wallet on this
+  machine; `init` pins the key the wallet answers (`keyholder.json`) and
+  writes none. The coin pool stays in the home. Stream keys are made from
+  the wallet and sign in the process, so the produce rate is unchanged.
+- Config keys `wallet` and `wallet_url`. `doctor` shows the wallet, and any
+  withdrawal not sent or not taken by the wallet.
+
+### Changed
+
+- `scripts/plane-demo.env.example` reads headers from the host's bheaderd
+  (`http://127.0.0.1:8090`); the bridge's header API it named is retired.
+
+### Upgrading
+
+- Nothing to do. An embedded home stays embedded; a home on a wallet is
+  made with `init`, and a home cannot move between the two.
+
 ## 0.10.0 - 2026-12-20
 
 ### Added

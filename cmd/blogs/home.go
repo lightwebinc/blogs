@@ -4,26 +4,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	base58 "github.com/bsv-blockchain/go-sdk/compat/base58"
+	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
+	"github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/feepolicy"
 	"github.com/lightwebinc/bcommon/guard"
 	"github.com/lightwebinc/bcommon/headers"
 	"github.com/lightwebinc/bcommon/homelock"
+	"github.com/lightwebinc/bcommon/jsonwallet"
 	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/publish"
 	"github.com/lightwebinc/bcommon/termsafe"
+	"github.com/lightwebinc/bcommon/wirewallet"
 
 	"github.com/lightwebinc/bcommon/unicast"
 	"github.com/lightwebinc/blogs/internal/config"
@@ -33,15 +39,164 @@ import (
 	"github.com/lightwebinc/blogs/internal/state"
 )
 
-// openWallet opens the home's embedded wallet.
-func (g *global) openWallet() (*bwallet.Embedded, error) {
-	e, err := bwallet.Open(g.cfg.Home, produce.Profile)
-	if err != nil {
-		return nil, fmt.Errorf("open the producer home %s: %w (run `blogs init`)", g.cfg.Home, err)
+// homeWallet is a home's identity and coin: the identity key's wallet as
+// a Signer, and the home's pool. The wallet is the home's embedded one, or
+// a BRC-100 wallet of its own (config key wallet = wire:<URL>) that holds
+// the key; the pool is in the home either way.
+type homeWallet struct {
+	signer *bwallet.Signer
+	Pool   *bwallet.Pool
+	// Wire is the URL of the wallet that holds the key; empty for an
+	// embedded home.
+	Wire string
+}
+
+// Signer is the identity key's wallet.
+func (w *homeWallet) Signer() *bwallet.Signer { return w.signer }
+
+// Wallet is the BRC-100 wallet that holds the identity key: what context
+// keys are derived from.
+func (w *homeWallet) Wallet() wallet.Interface { return w.signer.Interface }
+
+// Originator is the originator presented to the wallet.
+func (w *homeWallet) Originator() string { return w.signer.Originator }
+
+// Mainnet reports whether addresses are rendered for mainnet.
+func (w *homeWallet) Mainnet() bool { return w.signer.Mainnet }
+
+// FundAddress is the home's fund address.
+func (w *homeWallet) FundAddress() (string, error) { return w.signer.FundAddress(w.signer.Mainnet) }
+
+// keyholderFile is where a home whose key is held by a wallet of its own
+// names that wallet and pins its identity key.
+const keyholderFile = "keyholder.json"
+
+// walletPin is keyholderFile.
+type walletPin struct {
+	Wallet   string `json:"wallet"`
+	Identity string `json:"identity"`
+}
+
+// dialWallet reaches the wallet config key wallet names, and asks it for
+// its identity key.
+func (g *global) dialWallet(ctx context.Context) (wallet.Interface, *ec.PublicKey, error) {
+	url := g.cfg.WireURL()
+	if url == "" {
+		return nil, nil, usage("wallet %q is neither embedded nor wire:<URL>", termsafe.Abbrev(g.cfg.Wallet))
 	}
-	e.Originator = g.cfg.Originator
-	e.Mainnet = g.cfg.Network == "main"
-	return e, nil
+	w, err := openWire(g.cfg.Originator, url, g.cfg.Timeout)
+	if err != nil {
+		return nil, nil, usage("wallet %s: %v", url, err)
+	}
+	id, err := wirewallet.IdentityKeyOf(ctx, w, g.cfg.Originator)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the wallet at %s: %w", url, err)
+	}
+	return w, id, nil
+}
+
+// openWire opens the wallet that holds a home's key. Tests replace it.
+var openWire = func(originator, url string, timeout time.Duration) (wallet.Interface, error) {
+	return jsonwallet.Open(originator, url, timeout)
+}
+
+// openWallet opens the home's wallet: the embedded one, or the wallet
+// config key wallet names, held to the identity key the home pinned when
+// it was made.
+func (g *global) openWallet() (*homeWallet, error) {
+	mainnet := g.cfg.Network == "main"
+	if g.cfg.WireURL() == "" {
+		if _, err := os.Stat(filepath.Join(g.cfg.Home, keyholderFile)); err == nil {
+			return nil, usage("the home %s keeps its key in a wallet of its own (%s): set wallet to that wallet", g.cfg.Home, keyholderFile)
+		}
+		e, err := bwallet.Open(g.cfg.Home, produce.Profile)
+		if err != nil {
+			return nil, fmt.Errorf("open the producer home %s: %w (run `blogs init`)", g.cfg.Home, err)
+		}
+		e.Originator = g.cfg.Originator
+		e.Mainnet = mainnet
+		return &homeWallet{signer: e.Signer(), Pool: e.Pool}, nil
+	}
+	b, err := os.ReadFile(filepath.Join(g.cfg.Home, keyholderFile))
+	if err != nil {
+		return nil, fmt.Errorf("open the producer home %s: %w (run `blogs init` with wallet set)", g.cfg.Home, err)
+	}
+	var pin walletPin
+	if err := json.Unmarshal(b, &pin); err != nil {
+		return nil, fmt.Errorf("%s: %w", keyholderFile, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), g.cfg.Timeout)
+	defer cancel()
+	w, id, err := g.dialWallet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if got := hex.EncodeToString(id.Compressed()); got != pin.Identity {
+		return nil, refused("the wallet at %s answers identity key %s, and this home was made around %s: it is not this home's wallet", g.cfg.WireURL(), got, pin.Identity)
+	}
+	pool, err := bwallet.OpenPool(g.cfg.Home, produce.Profile)
+	if err != nil {
+		return nil, fmt.Errorf("open the producer home %s: %w", g.cfg.Home, err)
+	}
+	s := &bwallet.Signer{Interface: w, Identity: id, Originator: g.cfg.Originator, Mainnet: mainnet, Profile: produce.Profile}
+	return &homeWallet{signer: s, Pool: pool, Wire: g.cfg.WireURL()}, nil
+}
+
+// initWire makes a home whose key is held by the wallet config key wallet
+// names: no key is written, the wallet's identity key is pinned, and the
+// pool is the home's own. It is called with the home's lock held.
+func (g *global) initWire() (*homeWallet, error) {
+	if _, err := os.Stat(filepath.Join(g.cfg.Home, "identity.json")); err == nil {
+		return nil, usage("the home %s holds an embedded key (identity.json): a home's key is in one place", g.cfg.Home)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), g.cfg.Timeout)
+	defer cancel()
+	_, id, err := g.dialWallet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pin := walletPin{Wallet: g.cfg.Wallet, Identity: hex.EncodeToString(id.Compressed())}
+	path := filepath.Join(g.cfg.Home, keyholderFile)
+	if b, err := os.ReadFile(path); err == nil {
+		var was walletPin
+		if json.Unmarshal(b, &was) == nil && was.Identity != pin.Identity {
+			return nil, refused("the wallet answers identity key %s, and this home was made around %s", pin.Identity, was.Identity)
+		}
+		g.say("the home %s exists; left as it is", g.cfg.Home)
+	} else {
+		b, _ := json.MarshalIndent(pin, "", "  ")
+		if err := writeFileAtomic(path, append(b, '\n')); err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(g.stdout, "created", g.cfg.Home, "around the identity key of the wallet at", g.cfg.WireURL())
+	}
+	w, err := g.openWallet()
+	if err != nil {
+		return nil, err
+	}
+	return w, w.Pool.Save()
+}
+
+// writeFileAtomic writes data to path through a temporary file and a
+// rename, mode 0600.
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	_, werr := tmp.Write(data)
+	serr := tmp.Sync()
+	cerr := tmp.Close()
+	if err := errors.Join(werr, serr, cerr); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return os.Rename(name, path)
 }
 
 // lockHome takes the home's lock: one command that spends from the pool at
@@ -214,36 +369,52 @@ func cmdInit(_ context.Context, g *global, args []string) error {
 		return err
 	}
 	defer unlock()
-	e, err := bwallet.Create(g.cfg.Home, produce.Profile)
-	if errors.Is(err, bwallet.ErrIdentityExists) {
-		if e, err = g.openWallet(); err != nil {
+	var w *homeWallet
+	if g.cfg.WireURL() != "" {
+		if w, err = g.initWire(); err != nil {
 			return err
 		}
-		g.say("the home %s exists; left as it is", g.cfg.Home)
-	} else if err != nil {
-		return err
 	} else {
-		fmt.Fprintln(g.stdout, "created", g.cfg.Home)
+		if _, err := os.Stat(filepath.Join(g.cfg.Home, keyholderFile)); err == nil {
+			return usage("the home %s keeps its key in a wallet of its own (%s): set wallet to that wallet", g.cfg.Home, keyholderFile)
+		}
+		_, err := bwallet.Create(g.cfg.Home, produce.Profile)
+		switch {
+		case errors.Is(err, bwallet.ErrIdentityExists):
+			g.say("the home %s exists; left as it is", g.cfg.Home)
+		case err != nil:
+			return err
+		default:
+			fmt.Fprintln(g.stdout, "created", g.cfg.Home)
+		}
+		if w, err = g.openWallet(); err != nil {
+			return err
+		}
 	}
 	if err := os.Chmod(g.cfg.Home, 0o700); err != nil {
 		return err
 	}
-	e.Originator = g.cfg.Originator
-	e.Mainnet = g.cfg.Network == "main"
-	addr, err := e.FundAddress(e.Mainnet)
+	addr, err := w.FundAddress()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(g.stdout, "identity     %s\nfund address %s (%s)\n", e.Signer().IdentityHex(), addr, g.cfg.Network)
+	fmt.Fprintf(g.stdout, "identity     %s\nfund address %s (%s)\n", w.Signer().IdentityHex(), addr, g.cfg.Network)
 	return nil
 }
 
-const fundHelp = `usage: blogs fund -txid TXID
+const fundHelp = `usage: blogs fund -pay SATS [-wallet URL]
+       blogs fund -txid TXID
        blogs fund -beef FILE|-  [-mined-only]
        blogs fund [-blocks N] [-batch N] [-rescan]   (coinbase: only on a regtest chain you run)
 
-Import a payment to the fund address that init printed, and add every
-output it pays to that address to the pool. This is how a producer on
+-pay has a BRC-100 wallet on this machine (wallet_url, -wallet URL, or
+the wallet a home on one holds its key in; loopback only, http for the
+wallet wire, json+http for a desktop wallet) pay SATS to the fund address
+and hand the payment back; it is taken as -beef takes it. The wallet asks
+its user first, picks its own coins and keeps its change.
+
+Otherwise, import a payment to the fund address that init printed, and add
+every output it pays to that address to the pool. This is how a producer on
 mainnet or testnet is funded, with no node: send BSV from your own wallet
 to the fund address, then either
 
@@ -307,10 +478,21 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	txid := fs.String("txid", "", "import this mined payment to the fund address (mainnet or testnet: pay the fund address from your own wallet first)")
 	beef := fs.String("beef", "", "import the payment to the fund address from this BEEF file, or - for stdin, as your wallet hands it over")
 	minedOnly := fs.Bool("mined-only", g.cfg.FundMinedOnly, "with -beef: refuse a payment that has not mined yet (config key fund_mined_only)")
+	paySats := fs.Uint64("pay", 0, "have a BRC-100 wallet pay this many satoshis to the fund address, and take the payment")
+	walletURL := fs.String("wallet", "", "with -pay: the wallet that pays (default wallet_url, or the wallet holding the home's key); loopback only")
 	if pos, err := parse(fs, args); err != nil {
 		return err
 	} else if len(pos) > 0 {
 		return usage("fund takes no arguments")
+	}
+	if *walletURL != "" && *paySats == 0 {
+		return usage("-wallet goes with -pay")
+	}
+	if *paySats != 0 {
+		if *txid != "" || *beef != "" || *rescan {
+			return usage("-pay, -txid, -beef and -rescan are exclusive")
+		}
+		return g.fundFromWallet(ctx, *walletURL, *paySats, *minedOnly)
 	}
 	if *txid != "" || *beef != "" {
 		if *rescan || (*txid != "" && *beef != "") {
@@ -330,7 +512,7 @@ func cmdFund(ctx context.Context, g *global, args []string) error {
 	if err != nil {
 		return err
 	}
-	addr, err := e.FundAddress(e.Mainnet)
+	addr, err := e.FundAddress()
 	if err != nil {
 		return err
 	}
@@ -414,6 +596,11 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 			return g.importError(err, false)
 		}
 	}
+	return g.addImport(e, im)
+}
+
+// addImport adds an imported payment's outputs to the pool and says so.
+func (g *global) addImport(e *homeWallet, im *bwallet.Import) error {
 	// A coinbase output keeps its maturity.
 	if im.Tx.IsCoinbase() {
 		for i := range im.Outputs {
@@ -433,7 +620,7 @@ func (g *global) importPayment(ctx context.Context, txid, beefPath string, mined
 			g.say("%d output(s) held until mined are spendable now", n)
 		}
 	}
-	addr, _ := e.FundAddress(e.Mainnet)
+	addr, _ := e.FundAddress()
 	at := fmt.Sprintf("mined at height %d", im.Height)
 	if !im.Mined {
 		at = "not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects"
@@ -454,7 +641,7 @@ func (g *global) importError(err error, minedOnly bool) error {
 	case errors.Is(err, bwallet.ErrPaysNothing):
 		e, oerr := g.openWallet()
 		if oerr == nil {
-			addr, _ := e.FundAddress(e.Mainnet)
+			addr, _ := e.FundAddress()
 			return refused("%v (the fund address is %s)", err, addr)
 		}
 		return refused("%v", err)
@@ -645,6 +832,25 @@ func cmdDoctor(ctx context.Context, g *global, args []string) error {
 		fmt.Fprintf(out, "identity    absent (%v)\n", err)
 	} else {
 		fmt.Fprintf(out, "identity    %s\n", e.Signer().IdentityHex())
+		if e.Wire != "" {
+			fmt.Fprintf(out, "wallet      wire:%s (holds the identity key)\n", e.Wire)
+		}
+		if u := g.cfg.PayURL(); u != "" {
+			fmt.Fprintf(out, "pays from   %s (fund -pay, withdraw)\n", u)
+		}
+		if ws, err := withdrawals(g.cfg.Home); err != nil {
+			fmt.Fprintf(out, "withdrawals unreadable: %v\n", err)
+		} else {
+			for _, n := range ws {
+				switch {
+				case n.Refused != "":
+				case !n.Sent:
+					fmt.Fprintf(out, "withdrawal  %s recorded and NOT SENT; the next withdraw -yes sends it\n", n.Txid)
+				case !n.Delivered:
+					fmt.Fprintf(out, "withdrawal  %s sent and not taken by the wallet; blogs withdraw -redeliver %s\n", n.Txid, n.Txid)
+				}
+			}
+		}
 		fmt.Fprintf(out, "pool        %d output(s), %d sat", e.Pool.Count(), e.Pool.Balance())
 		if tip > 0 {
 			fmt.Fprintf(out, ", %d immature", len(e.Pool.Immature(tip)))

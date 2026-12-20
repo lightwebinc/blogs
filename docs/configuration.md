@@ -88,13 +88,15 @@ The backend forms these keys accept are bcommon's: see [chain views](https://git
 | `mode` | `BLOGS_MODE` | `plane` | `plane` or `unicast`: how a producer's objects reach the hosts ([unicast.md](unicast.md)) |
 | `network` | `BLOGS_NETWORK` | `main` | `main`, `test` or `regtest`: the fund address prefix, the header source's proof-of-work floor, and the defaults above. A `woc:` header source or chain view must name the same network |
 | `object_bound` | `BLOGS_OBJECT_BOUND` | `1048576` | the plane's object bound in bytes, at most 8388608; a carrier whose BEEF is larger is not published |
-| `originator` | `BLOGS_ORIGINATOR` | `blogs` | the BRC-100 originator presented to the embedded wallet |
+| `originator` | `BLOGS_ORIGINATOR` | `blogs` | the BRC-100 originator presented to the home's wallet and to the wallet `fund -pay` and `withdraw` use |
 | `quorum` | `BLOGS_QUORUM` | `all` | mode `unicast`: how many hosts must take an object for it to count as published: `all`, `majority`, `one`, or a number up to the host count. A sweep always needs every host |
 | `rpc` | `BLOGS_RPC` | none | a node's JSON-RPC URL, used only by `fund` without `-txid` or `-beef` (coinbase: only on a regtest chain you run, for development and tests) |
 | `rpc_pass`, `rpc_user` | `BLOGS_RPC_PASS`, `BLOGS_RPC_USER` | `bitcoin` | the node's basic auth, for `rpc` and for `settle = rpc:` |
 | `settle` | `BLOGS_SETTLE` | `arcade:main`, `arcade:test` by network (above) | the broadcaster that settles funding trees, anchors and sweeps: `arcade:main` or `arcade:test` (GorillaPool's public arcade), `arcade:URL` (an arcade installation, your own included), `arc:URL` (an ARC service; `/v1` is added to a URL with no path), `rpc:URL` (a node's `sendrawtransaction`) or `tcp:host:port` (bare EF to an ingress) |
 | `timeout` | `BLOGS_TIMEOUT` | `15s` | bounds each request to a host, node or header source; `1s` to `5m` |
 | `tx_source` | `BLOGS_TX_SOURCE` | none | the older name of a WhatsOnChain chain view, `woc:main` or `woc:test`: the chain view when neither `chain` nor `asset` is set |
+| `wallet` | `BLOGS_WALLET` | `embedded` | where the identity key is held: `embedded` (`identity.json` in the home) or `wire:<URL>`, a BRC-100 wallet on this machine, loopback only: `http://` for the wallet wire, `json+http://` for a desktop wallet's JSON interface (BSV Desktop). Set before `init`; the coin pool stays in the home either way ([usage.md](usage.md#a-key-held-by-a-wallet)) |
+| `wallet_url` | `BLOGS_WALLET_URL` | the `wallet` URL, if any | the BRC-100 wallet `fund -pay` pays from and `withdraw` pays back to, loopback only (`http://` or `json+http://`) |
 | `woc_key` | `BLOGS_WOC_KEY` | none | a WhatsOnChain API key, sent with every WhatsOnChain request |
 | `woc_rate` | `BLOGS_WOC_RATE` | `3` | WhatsOnChain requests a second, shared by every request of a run: its free tier's rate, or the rate of the plan `woc_key` belongs to |
 
@@ -189,12 +191,23 @@ Flags may follow the positional arguments. `blogs <command> -h` prints them.
 
 | Flag | Default | |
 | --- | --- | --- |
+| `-pay SATS` | none | have a BRC-100 wallet on this machine pay SATS to the fund address and take the payment |
+| `-wallet URL` | `wallet_url` | with `-pay`: the wallet that pays, loopback only |
 | `-beef FILE` | none | import the payment to the fund address from its BEEF, binary or hex, as your wallet hands it over (`-` reads standard input): how a producer on mainnet or testnet is funded, with no lookup |
 | `-mined-only` | `fund_mined_only` | with `-beef`: refuse a payment that has not mined yet |
 | `-txid TXID` | none | import this mined payment to the fund address, read with its proof from the chain view |
 | `-blocks N` | `101` | coinbase: only on a regtest chain you run (development and tests). Blocks to mine to the fund address |
 | `-batch N` | `30` | coinbase: only on a regtest chain you run (development and tests). Blocks per `generatetoaddress` call |
 | `-rescan` | off | coinbase: only on a regtest chain you run (development and tests). Re-read the last `-blocks` blocks for coinbase the pool lacks instead of mining |
+
+**`withdraw`**
+
+| Flag | Default | |
+| --- | --- | --- |
+| `-wallet URL` | `wallet_url` | the wallet paid, loopback only |
+| `-sats N` | every free coin, less the fee | pay N satoshis and keep the change |
+| `-yes` | off | pay; without it, print what would be paid |
+| `-redeliver TXID` | none | hand a recorded withdrawal to the wallet again (sent first if it was not); takes no `-sats` or `-yes` |
 
 **`produce <stream>`**: input and batching
 

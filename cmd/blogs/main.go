@@ -45,6 +45,9 @@ const usageText = `usage: blogs [global flags] <command> [flags] [arguments]
 
 producer commands (a producer home):
   init                         create the home: identity key and coin pool
+                               (wallet = wire:<URL>: the key stays in that wallet)
+  fund -pay SATS [-wallet URL] have a BRC-100 wallet on this machine pay the
+                               fund address, and take the payment
   fund -beef FILE|-            import a payment to the fund address as BEEF, as
                                your wallet hands it over: how a producer on
                                mainnet or testnet is funded, with no node
@@ -57,6 +60,8 @@ producer commands (a producer home):
   anchor <stream>              anchor every published batch now and wait for it
   sweep <stream> (-retract-seqs A-B | -retract-tree TXID | -retire) [-yes]
                                retract batches, or retire unused funding outputs
+  withdraw [-sats N] [-yes]    pay the pool's free coin back to the BRC-100
+                               wallet (BRC-29); -redeliver TXID hands one over again
   doctor                       local state and reachability; reads only
   ingest -stream S [-confidential-stream S2] [doors] [-loki URL]
                                the logging sidecar: syslog, OTLP logs and Loki
@@ -187,6 +192,7 @@ func init() {
 		"verify-interval": cmdVerifyInterval,
 		"backfill":        cmdBackfill,
 		"sweep":           cmdSweep,
+		"withdraw":        cmdWithdraw,
 		"archive":         cmdArchive,
 		"ingest":          cmdIngest,
 		"gateway":         cmdGateway,

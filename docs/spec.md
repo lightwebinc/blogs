@@ -273,7 +273,7 @@ Everything here is bcommon's, parameterized by the values in section 6.1.
 | BRC-43 protocol | `[1, "blogs"]` (security level 1) |
 | Carrier record output, carrier field signature, funding-tree outputs | key id `batch`, invoice `1-blogs-batch` |
 | Anchor token lock and field signature | key id `anchor`, invoice `1-blogs-anchor` |
-| Embedded wallet funding key | key id `fund`, invoice `1-blogs-fund`, counterparty `self` |
+| Home wallet funding key | key id `fund`, invoice `1-blogs-fund`, counterparty `self` |
 | Anchor token tag | `62 6c 01` (`"bl"` `0x01`) |
 | Funding-output tag | `62 6c 02` (`"bl"` `0x02`) |
 
@@ -293,8 +293,9 @@ with counterparty `anyone`: the producer's wallet derives with
 `forSelf = true`, and a reader derives the same public key from the
 producer's identity key alone. That is the one setting under which a reader
 can recompute a locking key and the embedded field signature verifies under
-it. The funding key is the exception: bcommon's embedded wallet derives it
-with counterparty `self`, so only the producer can compute it. It locks the
+it. The funding key is the exception: the home's wallet (embedded, or a
+BRC-100 wallet holding the identity key) derives it with counterparty
+`self`, so only the producer can compute it. It locks the
 coin pool's outputs, which pay the fees of funding trees, anchors and sweeps;
 no host rule and no reader check reads it. The protocol name is five
 characters because BRC-43 key derivation refuses a shorter one.

@@ -39,7 +39,8 @@ variables.
 
 | Command | Needs a home | Needs | What it does |
 | --- | --- | --- | --- |
-| `init` | creates it | nothing | identity key and empty coin pool; prints the identity and fund address |
+| `init` | creates it | nothing; `wallet = wire:<URL>` for a key held by a wallet | identity key and empty coin pool; prints the identity and fund address. With `wallet = wire:<URL>` no key is written: the wallet's identity key is pinned ([below](#a-key-held-by-a-wallet)) |
+| `fund -pay SATS` | yes | a BRC-100 wallet on this machine (`-wallet`, `wallet_url`, or the home's own), `header_url` | the wallet pays the fund address and hands the payment over, which is taken as `fund -beef` takes it |
 | `fund -beef FILE` | yes | `header_url` | imports a payment to the fund address from its BEEF, as the wallet hands it over, with no lookup: how a producer on mainnet or testnet is funded |
 | `fund -txid TXID` | yes | `chain`, `header_url` | imports a mined payment to the fund address, read from the chain view once its proof checks |
 | `fund [-blocks N] [-rescan]` | yes | `rpc`, `asset` | coinbase: only on a regtest chain you run (development and tests). Mines coinbase to the fund address through `generatetoaddress` |
@@ -47,6 +48,7 @@ variables.
 | `stream list` | yes | nothing | the home's streams and how far each is anchored |
 | `produce <stream>` | yes | `facade` (plane) or `hosts` (unicast); `settle`, `chain` and `header_url`, which default on mainnet and testnet | stdin or a file to batches, published and anchored |
 | `anchor <stream>` | yes | as `produce` | publishes a persisted carrier, anchors every published batch, waits |
+| `withdraw [-sats N] [-yes]` | yes | a BRC-100 wallet on this machine, `chain`, `header_url`, `settle` | pays the pool's free coin back to the wallet (BRC-29); `-redeliver TXID` hands a withdrawal over again ([below](#emptying-the-pool)) |
 | `doctor` | optional | nothing | the home's state, the chain view and the fee policy, and whether the node, headers, broadcaster and hosts answer; reads only |
 | `read <stream> <producer>` | no | `hosts`, `header_url` | verifies and prints a stream's batches |
 | `verify-interval <stream> <producer> <n>` | no | `header_url`, and `hosts` or `-archive DIR`; `chain` only for a fee tree no host serves | the auditor's check of interval n |
@@ -77,10 +79,12 @@ prints `warning: ...` and goes on.
 
 | Path | What |
 | --- | --- |
-| `identity.json` | the identity key (mode 0600). Each stream's producer key is made from it (below); a stream made before v0.10.0 uses this key itself |
+| `identity.json` | the identity key (mode 0600). Each stream's producer key is made from it (below); a stream made before v0.10.0 uses this key itself. Absent on a home whose key a wallet holds |
+| `keyholder.json` | on a home whose key a wallet holds (`wallet = wire:<URL>`): that wallet and the identity key it answered at `init`, which every command checks it still answers |
 | `wallet.json` | the coin pool (mode 0600): fees for funding trees come from here |
 | `config` | the config file, when it is kept here |
-| `lock` | held while `init`, `stream new`, `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
+| `withdrawals/<txid>.json` | one withdrawal's record (mode 0600): the payment, the coins it spends, and what the wallet needs to take it ([below](#emptying-the-pool)) |
+| `lock` | held while `init`, `stream new`, `produce`, `anchor`, `sweep`, `fund`, `withdraw` or `ingest` runs |
 | `lease` | the host that uses the home ([below](#one-host-at-a-time)) |
 | `streams/<stream>/state.json` | one stream's state (mode 0600), written atomically before every publish, with its producer key and the label the key is made from |
 | `borg-principal-default.json`, `borg-queue-default.json` | the principal's files (bcommon `principal`): its hall and a device key (mode 0600), and the streams queued for its sealed index |
@@ -94,11 +98,29 @@ its head must not restart the stream (specification section 12): `produce`
 refuses a stream the home does not hold, and the answer is a new stream
 from `stream new`.
 
-One `produce`, `anchor`, `sweep`, `fund` or `ingest` runs per home at a
-time, because they share the coin pool; a second exits 2. To run several
-producers at once, give each its own home. The fund key is the embedded wallet's key under
-`[1, "blogs"]`, key id `fund`, counterparty `self`: only this home can
-derive it.
+One `produce`, `anchor`, `sweep`, `fund`, `withdraw` or `ingest` runs per
+home at a time, because they share the coin pool; a second exits 2. To run
+several producers at once, give each its own home. The fund key is the
+home wallet's key under `[1, "blogs"]`, key id `fund`, counterparty `self`:
+only the holder of the identity key can derive it.
+
+### A key held by a wallet
+
+With `wallet = wire:<URL>`, the identity key stays in a BRC-100 wallet on
+this machine (loopback only): `http://` for the wallet wire, `json+http://`
+for a desktop wallet's JSON interface (BSV Desktop). `init` writes no key;
+it pins the identity key the wallet answers in `keyholder.json`, and every
+later command refuses a wallet that answers another (exit 1), and a home
+with a pin opened without `wallet` set (exit 2). The coin pool stays in the
+home (`wallet.json`), as on an embedded home.
+
+Each stream's producer key is made from the wallet (`contextkey`), and the
+records, trees and anchors are signed with it in the process. The wallet
+signs only the pool's coins, once per funding tree, and makes each stream's
+key when a command opens the stream. So the produce rate is the embedded
+home's: in the test suite 400 lines through a wallet over the wire took
+the same time as on an embedded home. A home is embedded or on a wallet
+from `init` on; there is no moving a home between the two.
 
 ### One host at a time
 
@@ -233,9 +255,11 @@ tree running out does not stop the stream for a block.
 | `-anchor-ahead` | 2 | mint the next anchor fee tree at this many outputs left |
 | `-poll` | `5s` | how often proofs are asked for |
 
-The pool is filled by `fund`. On mainnet or testnet, pay the fund address
-`init` printed from your own wallet, then import the payment one of two
-ways; neither needs a node:
+The pool is filled by `fund`. With a BRC-100 wallet on this machine,
+`fund -pay SATS` has it pay the fund address and hand the payment over
+(below). Otherwise, on mainnet or testnet, pay the fund address `init`
+printed from your own wallet, then import the payment one of two ways;
+neither needs a node:
 
 - `fund -beef FILE` (`-` reads standard input) takes the payment as BEEF,
   binary or hex, as the wallet hands it over, and looks nothing up. A mined
@@ -248,6 +272,15 @@ ways; neither needs a node:
   true` or `-mined-only` refuses it instead (exit 1).
 - `fund -txid TXID`, once the payment has a block, reads it and its proof
   from the chain view (`chain`), checks the proof against `header_url`.
+
+`fund -pay SATS` asks the wallet (`-wallet URL`, else `wallet_url`, else
+the wallet a home on one holds its key in; loopback only) to pay SATS to
+the fund address. The wallet asks its user, picks its coins and keeps its
+change, and hands back the payment, which is taken as `fund -beef` takes
+it. A payment the wallet made and did not hand over, or one that spends
+the wallet's own change not yet mined, is not lost: it is at the fund
+address, and `fund -txid TXID` takes it once it has a block (exit 3 says
+so, with the txid).
 
 Either adds every output paying the fund address to the pool. A payment
 that pays nothing to the fund address, one not mined where only a mined one
@@ -270,6 +303,29 @@ and its change is back in the pool. The next `produce`, `anchor` or `sweep`
 holds it again and switches to it when the current tree runs out, so its
 outputs are used. `blogs sweep -retire` pays them back to the pool instead,
 and a tree retired that way is not switched to.
+
+### Emptying the pool
+
+`withdraw` pays the pool's free coin back to the BRC-100 wallet (the same
+wallet `fund -pay` uses) as a BRC-29 payment to the identity key the wallet
+answers. It takes no address and no key, so it pays no one else.
+
+- **Only free coin.** Mined pool coins locked to the home's fund key. A
+  stream's funding trees, coin a command has taken, and payments or change
+  not mined yet stay. With no `-sats` every free coin is paid, less the fee;
+  `-sats N` pays N and keeps the change, which the pool holds until it mines.
+- **Nothing without `-yes`.** Without it, `withdraw` prints what it would pay.
+- **Recorded first.** With `-yes` the withdrawal is written to
+  `withdrawals/<txid>.json` before its coins leave the pool and before it is
+  sent, then handed to the wallet (`internalizeAction`). A hand-over that
+  fails loses nothing: the payment is on chain, and `withdraw -redeliver
+  TXID` hands it over again, only to the wallet it pays and never one the
+  network refused (exit 3 names the command).
+- **A stopped run.** A withdrawal recorded and not sent is sent by the next
+  `withdraw -yes` (or `-redeliver`), and `doctor` lists it. One whose coin
+  another transaction spent meanwhile is refused (exit 1), marked so, and its
+  other coins go back to the pool.
+- **Under the home lock and lease**, like every spend.
 
 ### Restart and crash
 
