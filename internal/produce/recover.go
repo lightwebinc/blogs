@@ -116,6 +116,9 @@ func (e *Engine) RecoverTrees(ctx context.Context) error {
 	if len(e.St.PendingTrees) == 0 {
 		return nil
 	}
+	if err := e.check(ctx); err != nil {
+		return err
+	}
 	wait := e.recoverWait()
 	rctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -244,6 +247,12 @@ func (e *Engine) markUnpublished(txid string, cause error) error {
 // run stops, as it does for a carrier it cannot publish, and the next
 // command starts here.
 func (e *Engine) PublishTrees(ctx context.Context) error {
+	if len(e.St.Unpublished) == 0 {
+		return nil
+	}
+	if err := e.check(ctx); err != nil {
+		return err
+	}
 	for _, id := range slices.Clone(e.St.Unpublished) {
 		drop := func() error {
 			e.St.Unpublished = slices.DeleteFunc(e.St.Unpublished, func(s string) bool { return s == id })

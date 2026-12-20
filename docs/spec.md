@@ -273,17 +273,29 @@ Everything here is bcommon's, parameterized by the values in section 6.1.
 | BRC-43 protocol | `[1, "blogs"]` (security level 1) |
 | Carrier record output, carrier field signature, funding-tree outputs | key id `batch`, invoice `1-blogs-batch` |
 | Anchor token lock and field signature | key id `anchor`, invoice `1-blogs-anchor` |
-| Embedded wallet funding key | key id `fund`, invoice `1-blogs-fund`, counterparty `self` |
+| Home wallet funding key | key id `fund`, invoice `1-blogs-fund`, counterparty `self` |
 | Anchor token tag | `62 6c 01` (`"bl"` `0x01`) |
 | Funding-output tag | `62 6c 02` (`"bl"` `0x02`) |
+
+The producer key a stream is under is any key (section 8.1 admits the keys
+a host names). The reference producer makes one per stream from its wallet
+(bcommon `contextkey`): the HMAC under `[2, "bstack context key"]`, key id
+`1`, counterparty `self`, over the label **`blogs/stream/<stream
+identifier>`**. A stream identifier always fits the label grammar (a
+segment of lowercase letters and underscores, starting and ending with a
+letter); the producer refuses one that does not. The label is frozen: another
+label makes another key, and a stream's records name the key they were made
+under. A stream made before blogs v0.10.0 is under the producer's identity
+key. No record changes: a record names the stream's key, whichever it is.
 
 Every derivation a reader or a host checks (`batch` and `anchor`) is BRC-42
 with counterparty `anyone`: the producer's wallet derives with
 `forSelf = true`, and a reader derives the same public key from the
 producer's identity key alone. That is the one setting under which a reader
 can recompute a locking key and the embedded field signature verifies under
-it. The funding key is the exception: bcommon's embedded wallet derives it
-with counterparty `self`, so only the producer can compute it. It locks the
+it. The funding key is the exception: the home's wallet (embedded, or a
+BRC-100 wallet holding the identity key) derives it with counterparty
+`self`, so only the producer can compute it. It locks the
 coin pool's outputs, which pay the fees of funding trees, anchors and sweeps;
 no host rule and no reader check reads it. The protocol name is five
 characters because BRC-43 key derivation refuses a shorter one.

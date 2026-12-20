@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/termsafe"
 
 	"github.com/lightwebinc/blogs/internal/config"
@@ -159,7 +158,7 @@ func checkEngineFlags(stream string, f *produceFlags) error {
 // openEngine starts an engine on a stream of a home the caller has locked,
 // with the wallet and legs the caller opened: one process may drive
 // several streams of one home this way.
-func (g *global) openEngine(ctx context.Context, stream string, f *produceFlags, o produce.Options, w *bwallet.Embedded, legs produce.Legs) (*produce.Engine, error) {
+func (g *global) openEngine(ctx context.Context, stream string, f *produceFlags, o produce.Options, w *homeWallet, legs produce.Legs) (*produce.Engine, error) {
 	st, err := state.Load(g.cfg.Home, stream)
 	if err != nil {
 		if errors.Is(err, state.ErrNoStream) {
@@ -181,7 +180,13 @@ func (g *global) openEngine(ctx context.Context, stream string, f *produceFlags,
 	o.TreeCount, o.TreeSats, o.Ahead = f.treeCount, f.treeSats, uint32(f.ahead)
 	o.AnchorTreeCount, o.AnchorTreeSats, o.AnchorAhead = f.anchorTreeCount, f.anchorTreeSats, uint32(f.anchorAhead)
 	o.AnchorBatches = f.anchorBatches
-	e, err := produce.New(st, w.Signer(), w.Pool, legs, o)
+	signer, err := streamSigner(ctx, w, st)
+	if err != nil {
+		return nil, err
+	}
+	o.Funder = w.Signer()
+	o.Check = w.recheck(g.cfg.Timeout)
+	e, err := produce.New(st, signer, w.Pool, legs, o)
 	if err != nil {
 		return nil, usage("%v", err)
 	}

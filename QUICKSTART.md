@@ -50,7 +50,7 @@ On testnet the same commands take `-network test`. Put the settings in
 
 ### Produce: install, init, pay, fund, produce
 
-1. **Create the home.** It holds the identity key that is the producer, and
+1. **Create the home.** It holds the identity key each stream's producer key is made from, and
    prints the fund address for the network:
 
    ```console
@@ -95,9 +95,13 @@ On testnet the same commands take `-network test`. Put the settings in
    $ blogs stream new app
    stream   app_qzxkvbmwtr
    topic    tm_log_app_qzxkvbmwtr
-   producer 02c0ffee…
-   host     BLOGS_STREAMS=app_qzxkvbmwtr=02c0ffee…
+   producer 03b10c5…
+   host     BLOGS_STREAMS=app_qzxkvbmwtr=03b10c5…
    ```
+
+   The producer is a key of the stream's own, made from the home's wallet:
+   it is not the home's identity key, and no one can tie two of your
+   streams together by their keys.
 
 5. **Name the hosts** in `~/.blogs/config`, then produce:
 
@@ -196,13 +200,14 @@ pool after:  101 output(s), 505000000000 sat (+101); immature 100; node tip 801
 $ blogs stream new app | tee stream.txt
 stream   app_yuqhfqxzfo
 topic    tm_log_app_yuqhfqxzfo
-producer 03965f…37ee
-host     BLOGS_STREAMS=app_yuqhfqxzfo=03965f…37ee
+producer 02d41a…9b07
+host     BLOGS_STREAMS=app_yuqhfqxzfo=02d41a…9b07
 $ sed -n 's/^host *//p' stream.txt > .env
 $ STREAM=$(sed -n 's/^stream *//p' stream.txt) PRODUCER=$(sed -n 's/^producer *//p' stream.txt)
 ```
 
-`init` made an identity key, which is the producer, in the `home` volume.
+`init` made the home's identity key in the `home` volume, and `stream new`
+made the stream's own producer key from it.
 `fund` with no `-txid` mined 101 blocks of coinbase to the fund address, so one
 block's coin is mature. That path is coinbase: only on a regtest chain you run
 (development and tests); on mainnet and testnet you pay the fund address and

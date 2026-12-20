@@ -49,7 +49,7 @@ nothing, and is the first thing to run when something is wrong.
 
 | Word | What it is |
 | --- | --- |
-| **Producer** | An identity key in a producer home (`~/.blogs`). The key is the producer: readers name it, and hosts admit only its batches on its streams |
+| **Producer** | A stream's producer key, made for that stream from the identity key in a producer home (`~/.blogs`): readers name it, and hosts admit only its batches on its stream. Streams made before v0.10.0 use the identity key itself |
 | **Stream** | `<name>_<suffix>`, for example `app_qzxkvbmwtr`: a readable name and ten random letters drawn once, so nobody else's stream shares its topic `tm_log_app_qzxkvbmwtr` |
 | **Batch** | Up to a few thousand lines, signed, with a `seq` (1, 2, 3, ...) and `prev`, the commitment of the batch before it. The lines ride in the record (`full`) or live elsewhere under their SHA-256 (`digest`) |
 | **Carrier** | The unmined transaction a batch rides in. It spends one output of a mined **funding tree**, so it verifies by SPV without paying for block space. Its txid is the batch's **commitment** |
@@ -141,10 +141,27 @@ imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, mined at height 970061; p
 $ blogs stream new app
 stream   app_qzxkvbmwtr
 topic    tm_log_app_qzxkvbmwtr
-producer 02c0ffee...
-host     BLOGS_STREAMS=app_qzxkvbmwtr=02c0ffee...
+producer 03b10c5...
+host     BLOGS_STREAMS=app_qzxkvbmwtr=03b10c5...
 $ tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 ```
+
+With a BRC-100 wallet on the same machine (BSV Desktop, or any wallet on
+a loopback URL), blogs can ask it to pay and take the payment in one step.
+The wallet asks you to approve, picks its coins and keeps its change. A
+producer holds the home while it runs, so stop it for the moment `fund`
+takes the payment, then start it again:
+
+```console
+$ blogs fund -pay 50000 -wallet json+http://127.0.0.1:3321
+imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, not mined yet: held until its proof arrives, which the next produce, anchor or sweep collects; pool 1 output(s), 50000 sat
+```
+
+Set `wallet_url` in the config to leave out `-wallet`. `blogs withdraw`
+pays the pool's free coin back to that wallet: it prints what it would pay,
+and pays with `-yes`. Coin in a stream's funding trees stays. To keep the
+identity key itself in the wallet rather than in the home, set `wallet =
+wire:<URL>` before `blogs init` ([usage.md](usage.md#a-key-held-by-a-wallet)).
 
 `blogs fund` with no `-txid` or `-beef` (and its `-blocks`, `-batch` and `-rescan`
 flags) mines coinbase instead. That is coinbase: only on a regtest chain you

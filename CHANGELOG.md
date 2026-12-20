@@ -3,6 +3,89 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.11.0 - 2026-12-20
+
+### Added
+
+- `fund -pay SATS [-wallet URL]`: a BRC-100 wallet on this machine
+  (loopback only; `json+http://` for BSV Desktop, `http://` for the wallet
+  wire) pays the fund address and hands the payment over, which is taken
+  as `fund -beef` takes it. No more copying an address out and a txid back.
+- `withdraw [-sats N] [-yes]`: pays the pool's free coin (mined coins locked
+  to the fund key; never a stream's funding trees, coin a command took, or
+  anything unmined) back to that wallet as a BRC-29 payment to its identity
+  key. It takes no address or key, spends nothing without `-yes`, records
+  the withdrawal in `withdrawals/<txid>.json` before its coins leave the
+  pool and before it is sent, and `-redeliver TXID` hands it to the wallet
+  again. A withdrawal a stopped run recorded and did not send is sent by
+  the next `withdraw -yes`.
+- `wallet = wire:<URL>`: the identity key stays in a BRC-100 wallet on this
+  machine; `init` pins the key the wallet answers (`keyholder.json`) and
+  writes none. The coin pool stays in the home. Stream keys are made from
+  the wallet and sign in the process, so the produce rate is unchanged.
+- Config keys `wallet` and `wallet_url`. `doctor` shows the wallet, and any
+  withdrawal not sent or not taken by the wallet.
+
+### Changed
+
+- A command that finds the home held by another waits for it, up to 30
+  seconds, and says so. It failed at once before.
+- `fund -pay` asks the wallet to pay before it locks the home, and locks it
+  only to take the payment; a stop in between is finished with `fund -txid`.
+  A running `produce` or `ingest` holds the home, so `fund` refuses while
+  one runs (before anything is paid): stop the producer to top up.
+- `fund -txid`, and `fund -beef` when `chain` is set, leave out an output
+  the chain view shows spent.
+  A payment of another amount is taken, warned, and exits 1.
+- `fund -pay` and `withdraw` hold the wallet to the home's pin;
+  `-wallet-any` uses another, with a warning. On a home whose key a wallet
+  holds, `produce` and `ingest` ask the wallet again before each batch,
+  anchor and funding-tree recovery, and stop on another identity key.
+- `withdraw` takes a withdrawal's coins out of the pool in the step that
+  records it, and pays no coin a record still names (an unsent withdrawal,
+  a pending funding tree, a sweep in flight). A signed payment whose fee the
+  chosen coins do not cover takes one more coin, once.
+- `scripts/plane-demo.env.example` reads headers from the host's bheaderd
+  (`http://127.0.0.1:8090`); the bridge's header API it named is retired.
+
+### Upgrading
+
+- Nothing to do. An embedded home stays embedded; a home on a wallet is
+  made with `init`, and a home cannot move between the two.
+
+## 0.10.0 - 2026-12-20
+
+### Added
+
+- A key per stream. `stream new` makes the stream's producer key from the
+  home's wallet (bcommon `contextkey`, label `blogs/stream/<stream>`), so a
+  stream's records, trees and anchors no longer name the home's identity
+  key, and two streams of one home cannot be tied together by their keys.
+  The wallet makes the key again from the label: the home stores the label
+  and the public key only. Fees still come from the home's coin pool and
+  change returns to it (docs/limits.md says what that shows). `stream new`
+  prints the stream's key on its `producer` and `host` lines; `doctor`
+  prints each stream's key.
+- `stream new` queues the stream for the principal's sealed index (bcommon
+  `principal`, the wallet's organization of one in borg): two files,
+  `borg-principal-default.json` and `borg-queue-default.json`, in the home.
+  borg's `index` verbs commit the queue; blogs reaches no chain for it, and
+  a stream is made even when the queue cannot be written.
+
+### Changed
+
+- bcommon v0.59.0 (was v0.51.0), for `contextkey` and `principal`.
+- The Go package `produce`: `Options.Funder` is the key the coin pool is
+  locked to, which pays every fee and takes every change output; nil is the
+  stream's own signer, as before.
+
+### Upgrading
+
+- Nothing to do. A stream made before this version keeps the home's
+  identity key, and its host line is unchanged. A stream made with this
+  version needs its own host line (the one `stream new` prints): a host
+  that names the home's identity key for it refuses its batches.
+
 ## 0.9.1 - 2026-12-16
 
 ### Fixed

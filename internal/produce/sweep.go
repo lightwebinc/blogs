@@ -121,7 +121,7 @@ func (e *Engine) Retract(ctx context.Context, txid string, vouts []uint32, seqs 
 	if err != nil {
 		return nil, e.feeError(fmt.Errorf("sweep fee: %w", err))
 	}
-	change, err := e.Signer.FundScript()
+	change, err := e.funder().FundScript()
 	if err != nil {
 		payer.GiveBack()
 		return nil, err
@@ -177,7 +177,7 @@ func (e *Engine) Retire(ctx context.Context, txid string) (*state.Sweep, error) 
 	if err != nil {
 		return nil, err
 	}
-	pay, err := e.Signer.FundScript()
+	pay, err := e.funder().FundScript()
 	if err != nil {
 		return nil, err
 	}
