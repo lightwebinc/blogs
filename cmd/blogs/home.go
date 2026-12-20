@@ -204,11 +204,22 @@ func writeFileAtomic(path string, data []byte) error {
 // pool is read into memory then and written back whole: a pool read before
 // the lock is one another command may spend in between. The lease names the
 // host that uses the home; another host is refused until -take-lease.
+//
+// A home another command holds is waited for, up to lockWait, and the wait
+// is said: fund -pay holds the home while the wallet waits for its user to
+// approve, so a producer started meanwhile waits for it and says so rather
+// than failing.
 func (g *global) lockHome() (func(), error) {
-	unlock, err := homelock.Lock(context.Background(), g.cfg.Home, homelock.Options{TakeLease: g.takeLease, Override: "-take-lease", HostID: g.cfg.HostID})
+	opt := homelock.Options{TakeLease: g.takeLease, Override: "-take-lease", HostID: g.cfg.HostID}
+	unlock, err := homelock.Lock(context.Background(), g.cfg.Home, opt)
+	if errors.Is(err, homelock.ErrInUse) {
+		g.say("the home %s is in use by another blogs command (a fund -pay may be waiting for the wallet to approve): waiting up to %s for it", g.cfg.Home, lockWait)
+		opt.Wait = lockWait
+		unlock, err = homelock.Lock(context.Background(), g.cfg.Home, opt)
+	}
 	switch {
 	case errors.Is(err, homelock.ErrInUse):
-		return nil, usage("another blogs command is using the home %s (one produce, anchor or fund at a time; run another producer from another home)", g.cfg.Home)
+		return nil, usage("another blogs command is using the home %s, still after %s (one produce, anchor or fund at a time; run another producer from another home)", g.cfg.Home, lockWait)
 	case errors.Is(err, homelock.ErrLeased):
 		return nil, usage("%v", err)
 	case errors.Is(err, fs.ErrNotExist):

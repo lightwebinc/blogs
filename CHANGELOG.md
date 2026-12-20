@@ -28,6 +28,9 @@ until 1.0, a minor release may change the configuration.
 
 ### Changed
 
+- A command that finds the home held by another waits for it, up to 5
+  minutes 30 seconds, and says so (`fund -pay` holds the home while the
+  wallet waits for its user). It failed at once before.
 - `scripts/plane-demo.env.example` reads headers from the host's bheaderd
   (`http://127.0.0.1:8090`); the bridge's header API it named is retired.
 

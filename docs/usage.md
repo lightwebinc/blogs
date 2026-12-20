@@ -280,7 +280,10 @@ change, and hands back the payment, which is taken as `fund -beef` takes
 it. A payment the wallet made and did not hand over, or one that spends
 the wallet's own change not yet mined, is not lost: it is at the fund
 address, and `fund -txid TXID` takes it once it has a block (exit 3 says
-so, with the txid).
+so, with the txid). While the wallet waits for its user to approve, up to
+5 minutes, the command says so and holds the home. Any other blogs command
+on the home (a producer too) says it is waiting for the home and waits up
+to 5 minutes 30 seconds, rather than failing at once.
 
 Either adds every output paying the fund address to the pool. A payment
 that pays nothing to the fund address, one not mined where only a mined one

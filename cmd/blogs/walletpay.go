@@ -20,6 +20,10 @@ import (
 // approval, so it is long.
 const payTimeout = 5 * time.Minute
 
+// lockWait is how long a command waits for a home another command holds:
+// longer than a fund -pay can wait for its wallet.
+var lockWait = payTimeout + 30*time.Second
+
 // openPayer is the BRC-100 wallet at url, loopback only. Tests replace it.
 var openPayer = func(originator, url string) (wallet.Interface, error) {
 	return jsonwallet.Open(originator, url, payTimeout)
@@ -76,7 +80,8 @@ func (g *global) fundFromWallet(ctx context.Context, flag string, sats uint64, m
 	if err != nil {
 		return err
 	}
-	g.say("asking the wallet at %s to pay %d satoshis to the fund address (it may ask you to approve)", url, sats)
+	g.say("asking the wallet at %s to pay %d satoshis to the fund address", url, sats)
+	g.say("waiting for the wallet to approve (up to %s; the home stays locked meanwhile, and other blogs commands wait)", payTimeout)
 	p, err := walletfund.Pay(ctx, w, g.cfg.Originator, fund, sats, "Fund a blogs producer")
 	var pending *walletfund.PendingError
 	if errors.As(err, &pending) {

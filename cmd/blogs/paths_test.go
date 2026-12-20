@@ -409,6 +409,32 @@ func TestFund(t *testing.T) {
 	}
 }
 
+func init() {
+	// A home another command holds is waited for; the tests do not wait
+	// the minutes a wallet may.
+	lockWait = 300 * time.Millisecond
+}
+
+// TestLockWaitIsSaid: a command that finds the home held says it waits,
+// and goes on once the other command lets go.
+func TestLockWaitIsSaid(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.must("", "init")
+	unlock, err := homelock.Lock(context.Background(), h.home, homelock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		unlock()
+	}()
+	r := h.must("", "stream", "new", "waited")
+	if !strings.Contains(r.stderr, "is in use by another blogs command") || !strings.Contains(r.stderr, "waiting up to") {
+		t.Fatalf("no wait said:\n%s", r.stderr)
+	}
+}
+
 func TestProduceNeedsCoinAndTheHomeLock(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
