@@ -49,7 +49,7 @@ nothing, and is the first thing to run when something is wrong.
 
 | Word | What it is |
 | --- | --- |
-| **Producer** | An identity key in a producer home (`~/.blogs`). The key is the producer: readers name it, and hosts admit only its batches on its streams |
+| **Producer** | A stream's producer key, made for that stream from the identity key in a producer home (`~/.blogs`): readers name it, and hosts admit only its batches on its stream. Streams made before v0.10.0 use the identity key itself |
 | **Stream** | `<name>_<suffix>`, for example `app_qzxkvbmwtr`: a readable name and ten random letters drawn once, so nobody else's stream shares its topic `tm_log_app_qzxkvbmwtr` |
 | **Batch** | Up to a few thousand lines, signed, with a `seq` (1, 2, 3, ...) and `prev`, the commitment of the batch before it. The lines ride in the record (`full`) or live elsewhere under their SHA-256 (`digest`) |
 | **Carrier** | The unmined transaction a batch rides in. It spends one output of a mined **funding tree**, so it verifies by SPV without paying for block space. Its txid is the batch's **commitment** |
@@ -141,8 +141,8 @@ imported 1 of 1 output(s) paying 1BLogs..., 50000 sat, mined at height 970061; p
 $ blogs stream new app
 stream   app_qzxkvbmwtr
 topic    tm_log_app_qzxkvbmwtr
-producer 02c0ffee...
-host     BLOGS_STREAMS=app_qzxkvbmwtr=02c0ffee...
+producer 03b10c5...
+host     BLOGS_STREAMS=app_qzxkvbmwtr=03b10c5...
 $ tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 ```
 

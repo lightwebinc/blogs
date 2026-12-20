@@ -43,7 +43,7 @@ variables.
 | `fund -beef FILE` | yes | `header_url` | imports a payment to the fund address from its BEEF, as the wallet hands it over, with no lookup: how a producer on mainnet or testnet is funded |
 | `fund -txid TXID` | yes | `chain`, `header_url` | imports a mined payment to the fund address, read from the chain view once its proof checks |
 | `fund [-blocks N] [-rescan]` | yes | `rpc`, `asset` | coinbase: only on a regtest chain you run (development and tests). Mines coinbase to the fund address through `generatetoaddress` |
-| `stream new <name>` | yes | nothing | draws the random suffix; prints the stream, its topic, and the host's `BLOGS_STREAMS` entry |
+| `stream new <name>` | yes | nothing | draws the random suffix, makes the stream's own producer key from the home's wallet, queues the stream for the principal's sealed index; prints the stream, its topic, its producer key and the host's `BLOGS_STREAMS` entry |
 | `stream list` | yes | nothing | the home's streams and how far each is anchored |
 | `produce <stream>` | yes | `facade` (plane) or `hosts` (unicast); `settle`, `chain` and `header_url`, which default on mainnet and testnet | stdin or a file to batches, published and anchored |
 | `anchor <stream>` | yes | as `produce` | publishes a persisted carrier, anchors every published batch, waits |
@@ -58,8 +58,8 @@ variables.
 | `version` | no | nothing | prints the version |
 
 `<stream>` is always the full identifier `<name>_<suffix>`; the readable
-name alone is refused. `<producer>` is the producer's identity key, 66
-lowercase hex characters. `blogs <command> -h` prints a command's flags.
+name alone is refused. `<producer>` is the stream's producer key, 66
+lowercase hex characters, as `stream new` printed it. `blogs <command> -h` prints a command's flags.
 
 ## Configuration
 
@@ -77,12 +77,13 @@ prints `warning: ...` and goes on.
 
 | Path | What |
 | --- | --- |
-| `identity.json` | the identity key (mode 0600); the producer is this key |
+| `identity.json` | the identity key (mode 0600). Each stream's producer key is made from it (below); a stream made before v0.10.0 uses this key itself |
 | `wallet.json` | the coin pool (mode 0600): fees for funding trees come from here |
 | `config` | the config file, when it is kept here |
 | `lock` | held while `init`, `stream new`, `produce`, `anchor`, `sweep`, `fund` or `ingest` runs |
 | `lease` | the host that uses the home ([below](#one-host-at-a-time)) |
-| `streams/<stream>/state.json` | one stream's state (mode 0600), written atomically before every publish |
+| `streams/<stream>/state.json` | one stream's state (mode 0600), written atomically before every publish, with its producer key and the label the key is made from |
+| `borg-principal-default.json`, `borg-queue-default.json` | the principal's files (bcommon `principal`): its hall and a device key (mode 0600), and the streams queued for its sealed index |
 
 A stream's state holds its head (`seq` and commitment), the carrier
 persisted before it is published, the commitments not yet anchored, the
@@ -145,6 +146,26 @@ blogs stream new app                   # prints app_<suffix> and tm_log_app_<suf
 tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 blogs produce app_qzxkvbmwtr -file /var/log/app.log -follow
 ```
+
+### A key per stream
+
+`stream new` makes the stream's producer key from the home's wallet: an
+HMAC the wallet computes over the label `blogs/stream/<stream>` (bcommon
+`contextkey`, spec section 6.1). The wallet makes the same key again from
+the label alone, so the home keeps no copy of it, and nobody without the
+wallet can tie two streams, or a stream and the home's identity key,
+together by their keys. The stream's records, funding trees, anchors and
+sweeps are under that key. The fees still come from the home's coin pool,
+and change goes back to it.
+
+`stream new` also queues the stream (its key and label) for the
+principal's sealed index: the wallet's organization of one in borg (bcommon
+`principal`). Nothing reaches a chain from blogs: borg's `index` verbs, run
+with `-app-home` on this home, commit the queue. A stream is made even when
+the queue cannot be written; blogs says so.
+
+A stream made before v0.10.0 keeps the home's identity key, and goes on as
+before.
 
 `stream new` prints the line a host operator adds to `BLOGS_STREAMS`
 ([host.md](host.md)) to admit only this producer on the stream, and the

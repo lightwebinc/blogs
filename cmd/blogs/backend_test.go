@@ -244,21 +244,20 @@ var rootLine = regexp.MustCompile(`(?m)^interval (\d+)  \S+  seqs \d+ to \d+  ro
 func TestBackendSidecarToGateway(t *testing.T) {
 	h := newHarness(t)
 	stream, producer := h.producer()
-	r := h.must("", "stream", "new", "sec")
-	conf := streamLine.FindStringSubmatch(r.stdout)[1]
+	conf, confProducer := h.streamNew("sec")
 	hosts := []string{h.hostS.URL}
 	for range 2 {
 		s := httptest.NewServer(testchain.NewHost(h.chain))
 		t.Cleanup(s.Close)
 		hosts = append(hosts, s.URL)
 	}
-	backendFlow(t, h, stream, producer, conf, hosts)
+	backendFlow(t, h, stream, producer, conf, confProducer, hosts)
 }
 
 // backendFlow runs the backend on a harness whose home holds stream and
 // conf, publishing in mode unicast to hosts (three), one archive following
 // each.
-func backendFlow(t *testing.T, h *harness, stream, producer, conf string, hosts []string) {
+func backendFlow(t *testing.T, h *harness, stream, producer, conf, confProducer string, hosts []string) {
 	t.Helper()
 	delete(h.env, "BLOGS_FACADE")
 	h.env["BLOGS_MODE"] = "unicast"
@@ -345,7 +344,7 @@ func backendFlow(t *testing.T, h *harness, stream, producer, conf string, hosts 
 	roots := make([]string, 3)
 	for i, d := range dirs {
 		var all []string
-		for _, s := range [][2]string{{stream, producer}, {conf, producer}} {
+		for _, s := range [][2]string{{stream, producer}, {conf, confProducer}} {
 			args := []string{"archive", s[0], s[1], "-dir", d, "-host", hosts[i]}
 			if i == 0 {
 				// The first archive is the deployment's own and holds the
@@ -505,7 +504,7 @@ func backendFlow(t *testing.T, h *harness, stream, producer, conf string, hosts 
 	}
 	// The confidential stream's archive holds no line on its own: the
 	// record carries a locator, and its content came from the content dir.
-	recs, _ := filepath.Glob(filepath.Join(dirs[0], conf, producer, "batches", "*.json"))
+	recs, _ := filepath.Glob(filepath.Join(dirs[0], conf, confProducer, "batches", "*.json"))
 	for _, n := range recs {
 		raw, _ := os.ReadFile(n)
 		var bf archive.BatchFile
@@ -518,7 +517,7 @@ func backendFlow(t *testing.T, h *harness, stream, producer, conf string, hosts 
 		t.Fatal("archive a holds no confidential batch")
 	}
 	for _, d := range dirs[1:] {
-		if got, _ := filepath.Glob(filepath.Join(d, conf, producer, "content", "*")); len(got) > 0 {
+		if got, _ := filepath.Glob(filepath.Join(d, conf, confProducer, "content", "*")); len(got) > 0 {
 			t.Fatalf("an archive without the content holds confidential lines: %v", got)
 		}
 	}

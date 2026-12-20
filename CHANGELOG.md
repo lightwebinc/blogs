@@ -3,6 +3,39 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.10.0 - 2026-12-20
+
+### Added
+
+- A key per stream. `stream new` makes the stream's producer key from the
+  home's wallet (bcommon `contextkey`, label `blogs/stream/<stream>`), so a
+  stream's records, trees and anchors no longer name the home's identity
+  key, and two streams of one home cannot be tied together by their keys.
+  The wallet makes the key again from the label: the home stores the label
+  and the public key only. Fees still come from the home's coin pool and
+  change returns to it (docs/limits.md says what that shows). `stream new`
+  prints the stream's key on its `producer` and `host` lines; `doctor`
+  prints each stream's key.
+- `stream new` queues the stream for the principal's sealed index (bcommon
+  `principal`, the wallet's organization of one in borg): two files,
+  `borg-principal-default.json` and `borg-queue-default.json`, in the home.
+  borg's `index` verbs commit the queue; blogs reaches no chain for it, and
+  a stream is made even when the queue cannot be written.
+
+### Changed
+
+- bcommon v0.58.1 (was v0.51.0), for `contextkey` and `principal`.
+- The Go package `produce`: `Options.Funder` is the key the coin pool is
+  locked to, which pays every fee and takes every change output; nil is the
+  stream's own signer, as before.
+
+### Upgrading
+
+- Nothing to do. A stream made before this version keeps the home's
+  identity key, and its host line is unchanged. A stream made with this
+  version needs its own host line (the one `stream new` prints): a host
+  that names the home's identity key for it refuses its batches.
+
 ## 0.9.1 - 2026-12-16
 
 ### Fixed

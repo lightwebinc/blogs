@@ -31,8 +31,14 @@ type Stream struct {
 	Version int `json:"version"`
 	// Stream is the full identifier <name>_<suffix>.
 	Stream string `json:"stream"`
-	// Identity is the producer's identity key, compressed hex.
+	// Identity is the stream's producer key, compressed hex: the key every
+	// record, tree and anchor of the stream is under.
 	Identity string `json:"identity"`
+	// Label is the context label the producer key is made from by the
+	// home's wallet (bcommon contextkey, "blogs/stream/<stream>"), which
+	// makes it again from the label alone. Empty for a stream made before
+	// blogs v0.10.0, whose producer key is the home's identity key.
+	Label string `json:"label,omitempty"`
 
 	// Seq is the last seq built; Head its commitment, hash byte order hex.
 	// Zero and empty before the first batch.
@@ -224,8 +230,15 @@ var ErrNoStream = errors.New("state: no such stream in this home")
 // ErrExists is a stream this home already holds.
 var ErrExists = errors.New("state: stream already exists in this home")
 
-// Create writes the state of a new stream and refuses one that exists.
+// Create writes the state of a new stream under the home's identity key
+// and refuses one that exists.
 func Create(home, stream, identity string) (*Stream, error) {
+	return CreateKeyed(home, stream, identity, "")
+}
+
+// CreateKeyed is Create for a stream whose producer key identity is the
+// context key made from label.
+func CreateKeyed(home, stream, identity, label string) (*Stream, error) {
 	dir := Dir(home, stream)
 	if _, err := os.Stat(file(home, stream)); err == nil {
 		return nil, fmt.Errorf("%w: %s", ErrExists, stream)
@@ -233,7 +246,7 @@ func Create(home, stream, identity string) (*Stream, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &Stream{Version: Version, Stream: stream, Identity: identity, NextFirst: 1, path: file(home, stream)}
+	s := &Stream{Version: Version, Stream: stream, Identity: identity, Label: label, NextFirst: 1, path: file(home, stream)}
 	return s, s.Save()
 }
 

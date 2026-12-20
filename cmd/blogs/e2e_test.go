@@ -149,10 +149,14 @@ func refHosts(t *testing.T, chainURL, stream, producer string, names ...string) 
 		port := freePort(t)
 		rh := &refHost{t: t, dir: dir, node: node, name: name, port: port, db: db, url: fmt.Sprintf("http://127.0.0.1:%d", port)}
 		// stream may name several streams, comma separated, each admitting
-		// only this producer.
+		// only this producer, or the key after its "=".
 		var topics, admit []string
 		for _, s := range strings.Split(stream, ",") {
-			topics, admit = append(topics, "tm_log_"+s), append(admit, s+"="+producer)
+			key := producer
+			if n, k, ok := strings.Cut(s, "="); ok {
+				s, key = n, k
+			}
+			topics, admit = append(topics, "tm_log_"+s), append(admit, s+"="+key)
 		}
 		rh.env = []string{
 			"PATH=" + os.Getenv("PATH"),
@@ -180,10 +184,9 @@ func TestBackendE2E(t *testing.T) {
 	e2eSetup(t)
 	h := newHarness(t)
 	stream, producer := h.producer()
-	r := h.must("", "stream", "new", "sec")
-	conf := streamLine.FindStringSubmatch(r.stdout)[1]
-	hosts := refHosts(t, h.chainS.URL, stream+","+conf, producer, "a", "b", "c")
-	backendFlow(t, h, stream, producer, conf, []string{hosts["a"].url, hosts["b"].url, hosts["c"].url})
+	conf, confProducer := h.streamNew("sec")
+	hosts := refHosts(t, h.chainS.URL, stream+","+conf+"="+confProducer, producer, "a", "b", "c")
+	backendFlow(t, h, stream, producer, conf, confProducer, []string{hosts["a"].url, hosts["b"].url, hosts["c"].url})
 }
 
 // e2eSetup skips without a reference host, and otherwise shortens the

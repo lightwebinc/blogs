@@ -35,6 +35,8 @@ any question the host does not define, and falls back to another source
 | Lookup service | `ls_log` | one per host, all streams; a question names its stream by the `stream` member | signed |
 | Baskets | `blogs fund`, `blogs batch funding`, `blogs anchor`, `blogs kill tombstone` | wallet baskets; never on a public host, registered so no two applications share one in a wallet | signed |
 
+| Context label | `blogs/stream/<stream>` | a stream's producer key, made by the producer's wallet (bcommon `contextkey`, spec section 6.1); a new label makes a new key | signed, added in v0.10.0 (to be copied into bcommon's registry) |
+
 Type bytes `0x03` to `0xff` under `bl` and record letters other than `b` and
 `a` are unassigned and stay blogs'.
 

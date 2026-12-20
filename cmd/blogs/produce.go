@@ -181,7 +181,12 @@ func (g *global) openEngine(ctx context.Context, stream string, f *produceFlags,
 	o.TreeCount, o.TreeSats, o.Ahead = f.treeCount, f.treeSats, uint32(f.ahead)
 	o.AnchorTreeCount, o.AnchorTreeSats, o.AnchorAhead = f.anchorTreeCount, f.anchorTreeSats, uint32(f.anchorAhead)
 	o.AnchorBatches = f.anchorBatches
-	e, err := produce.New(st, w.Signer(), w.Pool, legs, o)
+	signer, err := streamSigner(ctx, w, st)
+	if err != nil {
+		return nil, err
+	}
+	o.Funder = w.Signer()
+	e, err := produce.New(st, signer, w.Pool, legs, o)
 	if err != nil {
 		return nil, usage("%v", err)
 	}

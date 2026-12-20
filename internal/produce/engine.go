@@ -105,6 +105,13 @@ type Options struct {
 	Fees mint.Fees
 	// Wait bounds a wait for one proof.
 	Wait time.Duration
+	// Funder is the home's own key: the one the coin pool is locked to,
+	// which pays every fee input and takes every change output back into
+	// the pool. A stream under a key of its own (docs/spec.md section 13)
+	// signs its records, trees and anchors with that key and pays from the
+	// home's pool through Funder. Nil is the stream's signer: a stream made
+	// under the home's identity key.
+	Funder *bwallet.Signer
 }
 
 // Legs are the endpoints a producer talks to. Objects go to exactly one of
@@ -176,22 +183,23 @@ func New(st *state.Stream, signer *bwallet.Signer, pool *bwallet.Pool, legs Legs
 		return nil, err
 	}
 	if st.Identity != signer.IdentityHex() {
-		return nil, fmt.Errorf("stream %s belongs to identity %s, not this home's %s", st.Stream, st.Identity, signer.IdentityHex())
+		return nil, fmt.Errorf("stream %s belongs to producer key %s, not %s", st.Stream, st.Identity, signer.IdentityHex())
 	}
 	if legs.Settler == nil || (legs.Facade == nil) == (legs.Hosts == nil) || legs.Chain == nil || legs.Tip == nil {
 		return nil, errors.New("a producer needs a settlement leg, a chain view, a header source, and either a facade or hosts")
 	}
 	e := &Engine{St: st, Signer: signer, Pool: pool, Legs: legs, Opts: o, Now: time.Now, topic: topic}
+	funder := e.funder()
 	e.kept = &producer.Kept{Load: e.load}
 	e.payer = e.newPayer()
 	lock := func(ctx context.Context) (*script.Script, error) {
 		return carrier.FundingLock(ctx, signer, signer.Originator, Params)
 	}
 	e.trees = &producer.Trees{Payer: e.payer, State: treeState{e, false}, Identity: signer.IdentityHex(),
-		Count: o.TreeCount, Sats: o.TreeSats, Funder: "pool", Lock: lock, Change: signer.FundScript,
+		Count: o.TreeCount, Sats: o.TreeSats, Funder: "pool", Lock: lock, Change: funder.FundScript,
 		Facade: legs.treeFacade("batch funding tree"), Topic: topic, Ahead: o.Ahead, Prepare: e.prepareTree(BatchTree)}
 	e.anchorTrees = &producer.Trees{Payer: e.payer, State: treeState{e, true}, Identity: signer.IdentityHex(),
-		Count: o.AnchorTreeCount, Sats: o.AnchorTreeSats, Funder: "pool", Lock: lock, Change: signer.FundScript,
+		Count: o.AnchorTreeCount, Sats: o.AnchorTreeSats, Funder: "pool", Lock: lock, Change: funder.FundScript,
 		Facade: legs.treeFacade("anchor fee tree"), Topic: topic, Ahead: o.AnchorAhead, Prepare: e.prepareTree(AnchorTree)}
 	e.collector = &producer.Collector{Proofs: producer.Proofs{Arcade: legs.Arcade, Source: legs.Chain, Spends: legs.Chain},
 		Kept: e.kept, Pool: pool, Save: st.Save, Note: e.note}
@@ -202,8 +210,9 @@ func New(st *state.Stream, signer *bwallet.Signer, pool *bwallet.Pool, legs Legs
 // fee through a Payer of its own, so that giving back its coin gives back
 // nothing another transaction took.
 func (e *Engine) newPayer() *producer.Payer {
+	f := e.funder()
 	p := &producer.Payer{
-		Pool: e.Pool, Keys: map[string]*bwallet.Signer{e.Signer.IdentityHex(): e.Signer},
+		Pool: e.Pool, Keys: map[string]*bwallet.Signer{f.IdentityHex(): f},
 		Kept: e.kept, Settler: e.Legs.Settler, Chain: e.Legs.Chain, Fees: e.Opts.Fees,
 		Timeout: e.Opts.Wait, Poll: e.Opts.Poll, Note: e.note,
 	}
@@ -211,6 +220,14 @@ func (e *Engine) newPayer() *producer.Payer {
 		p.Tip = e.payer.Tip
 	}
 	return p
+}
+
+// funder is the key the pool's coin is locked to and change is paid to.
+func (e *Engine) funder() *bwallet.Signer {
+	if e.Opts.Funder != nil {
+		return e.Opts.Funder
+	}
+	return e.Signer
 }
 
 func (e *Engine) note(format string, args ...any) {
@@ -683,7 +700,7 @@ func (e *Engine) anchor(ctx context.Context) error {
 	if err != nil {
 		return e.feeError(fmt.Errorf("anchor funding tree: %w", err))
 	}
-	change, err := e.Signer.FundScript()
+	change, err := e.funder().FundScript()
 	if err != nil {
 		return err
 	}

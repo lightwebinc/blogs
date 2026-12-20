@@ -26,6 +26,8 @@ type harness struct {
 	chainS *httptest.Server
 	hostS  *httptest.Server
 	env    map[string]string
+	// identity is the home's identity key, once producer has run init.
+	identity string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -86,6 +88,19 @@ func (h *harness) want(r result, code int, stderrHas string) {
 
 var streamLine = regexp.MustCompile(`(?m)^stream   ([a-z_]+)$`)
 var identityLine = regexp.MustCompile(`(?m)^identity     ([0-9a-f]{66})$`)
+var producerLine = regexp.MustCompile(`(?m)^producer ([0-9a-f]{66})$`)
+
+// streamNew creates a stream in the home and returns it and its producer
+// key.
+func (h *harness) streamNew(name string) (string, string) {
+	h.t.Helper()
+	r := h.must("", "stream", "new", name)
+	s, k := streamLine.FindStringSubmatch(r.stdout), producerLine.FindStringSubmatch(r.stdout)
+	if s == nil || k == nil {
+		h.t.Fatalf("stream new printed no stream or producer:\n%s", r.stdout)
+	}
+	return s[1], k[1]
+}
 
 // producer initializes and funds the home, creates a stream, and returns
 // the stream and the producer's key.
@@ -96,13 +111,9 @@ func (h *harness) producer() (string, string) {
 	if id == nil {
 		h.t.Fatalf("init printed no identity:\n%s", r.stdout)
 	}
+	h.identity = id[1]
 	h.must("", "fund", "-blocks", "102")
-	r = h.must("", "stream", "new", "app")
-	s := streamLine.FindStringSubmatch(r.stdout)
-	if s == nil {
-		h.t.Fatalf("stream new printed no stream:\n%s", r.stdout)
-	}
-	return s[1], id[1]
+	return h.streamNew("app")
 }
 
 // fast are produce flags for a test: poll often, small trees.
@@ -132,13 +143,17 @@ func TestInitProduceReadVerify(t *testing.T) {
 	if !regexp.MustCompile(`^app_[a-z]{10}$`).MatchString(stream) {
 		t.Fatalf("stream %q", stream)
 	}
+	// The stream is under a key of its own, not the home's identity key.
+	if producer == h.identity {
+		t.Fatalf("stream %s is under the home's identity key", stream)
+	}
 	fi, err := os.Stat(h.home)
 	if err != nil || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("home mode %v %v", fi.Mode(), err)
 	}
 	// init again leaves the identity alone.
 	r := h.must("", "init")
-	if !strings.Contains(r.stdout, producer) || !strings.Contains(r.stderr, "exists") {
+	if !strings.Contains(r.stdout, h.identity) || !strings.Contains(r.stderr, "exists") {
 		t.Fatalf("second init:\n%s%s", r.stdout, r.stderr)
 	}
 	in := "one\ntwo\nthree\nfour\nfive\n"
@@ -177,7 +192,7 @@ func TestInitProduceReadVerify(t *testing.T) {
 		t.Fatalf("stream list:\n%s", r.stdout)
 	}
 	r = h.must("", "doctor")
-	for _, want := range []string{"identity    " + producer, "stream      " + stream + " seq 3", "headers     " + h.chainS.URL + " tip", "host        " + h.hostS.URL + " answering"} {
+	for _, want := range []string{"identity    " + h.identity, "producer " + producer, "stream      " + stream + " seq 3", "headers     " + h.chainS.URL + " tip", "host        " + h.hostS.URL + " answering"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Fatalf("doctor lacks %q:\n%s", want, r.stdout)
 		}

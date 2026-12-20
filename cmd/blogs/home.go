@@ -503,13 +503,17 @@ const maxBEEFFile = 2 * guard.DefaultBound
 const streamHelp = `usage: blogs stream new <name>
        blogs stream list
 
-new draws the stream's 10-letter suffix uniformly at random, creates its
-state in the home, and prints the stream identifier <name>_<suffix>, its
-topic, and the line a host's BLOGS_STREAMS takes to admit only this
-producer. <name> is 1 to 32 lowercase letters and single underscores,
+new draws the stream's 10-letter suffix uniformly at random, makes the
+stream's own producer key from the home's wallet (the context key
+blogs/stream/<stream>, which no one else can tie to the home's identity
+key or to another stream), creates its state in the home, queues the
+stream for the principal's sealed index (borg's index verbs commit it),
+and prints the stream identifier <name>_<suffix>, its topic, its
+producer key, and the line a host's BLOGS_STREAMS takes to admit only
+this producer. <name> is 1 to 32 lowercase letters and single underscores,
 starting and ending with a letter. list prints the home's streams.`
 
-func cmdStream(_ context.Context, g *global, args []string) error {
+func cmdStream(ctx context.Context, g *global, args []string) error {
 	fs := g.flagSet("stream", streamHelp)
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -530,7 +534,6 @@ func cmdStream(_ context.Context, g *global, args []string) error {
 	if err != nil {
 		return err
 	}
-	id := e.Signer().IdentityHex()
 	switch {
 	case pos[0] == "new" && len(pos) == 2:
 		if err := logrec.CheckStreamName(pos[1]); err != nil {
@@ -545,11 +548,18 @@ func cmdStream(_ context.Context, g *global, args []string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := state.Create(g.cfg.Home, s, id); err != nil {
+		k, label, err := newStreamKey(ctx, e, s)
+		if err != nil {
 			return err
 		}
+		if _, err := state.CreateKeyed(g.cfg.Home, s, k.Hex(), label); err != nil {
+			return err
+		}
+		if err := indexStream(ctx, e, g.cfg.Home, s, k); err != nil {
+			g.say("stream %s: not queued for the principal's index (%v); the stream is made, and `borg index` can add it", s, err)
+		}
 		topic, _ := logrec.Topic(s)
-		fmt.Fprintf(g.stdout, "stream   %s\ntopic    %s\nproducer %s\nhost     BLOGS_STREAMS=%s=%s\n", s, topic, id, s, id)
+		fmt.Fprintf(g.stdout, "stream   %s\ntopic    %s\nproducer %s\nhost     BLOGS_STREAMS=%s=%s\n", s, topic, k.Hex(), s, k.Hex())
 		return nil
 	case pos[0] == "list" && len(pos) == 1:
 		names, err := state.List(g.cfg.Home)
@@ -654,6 +664,11 @@ func cmdDoctor(ctx context.Context, g *global, args []string) error {
 				continue
 			}
 			fmt.Fprintf(out, "stream      %s seq %d, %s\n", n, st.Seq, anchorLine(st))
+			if st.Label != "" {
+				fmt.Fprintf(out, "            producer %s (its own key, %s)\n", st.Identity, st.Label)
+			} else {
+				fmt.Fprintf(out, "            producer %s (the home's identity key)\n", st.Identity)
+			}
 			if st.Pending != "" {
 				fmt.Fprintf(out, "            seq %d persisted and not confirmed published; the next produce or anchor publishes it\n", st.Seq)
 			}
