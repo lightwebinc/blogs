@@ -32,11 +32,15 @@ until 1.0, a minor release may change the configuration.
   seconds, and says so. It failed at once before.
 - `fund -pay` asks the wallet to pay before it locks the home, and locks it
   only to take the payment; a stop in between is finished with `fund -txid`.
+  A running `produce` or `ingest` holds the home, so `fund` refuses while
+  one runs (before anything is paid): stop the producer to top up.
+- `fund -txid`, and `fund -beef` when `chain` is set, leave out an output
+  the chain view shows spent.
   A payment of another amount is taken, warned, and exits 1.
 - `fund -pay` and `withdraw` hold the wallet to the home's pin;
   `-wallet-any` uses another, with a warning. On a home whose key a wallet
-  holds, `produce` and `ingest` ask the wallet again before each batch and
-  anchor, and stop on another identity key.
+  holds, `produce` and `ingest` ask the wallet again before each batch,
+  anchor and funding-tree recovery, and stop on another identity key.
 - `withdraw` takes a withdrawal's coins out of the pool in the step that
   records it, and pays no coin a record still names (an unsent withdrawal,
   a pending funding tree, a sweep in flight). A signed payment whose fee the

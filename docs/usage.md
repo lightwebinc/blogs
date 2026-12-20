@@ -113,7 +113,8 @@ for a desktop wallet's JSON interface (BSV Desktop). `init` writes no key;
 it pins the identity key the wallet answers in `keyholder.json`, and every
 later command refuses a wallet that answers another (exit 1), and a home
 with a pin opened without `wallet` set (exit 2). `produce` and `ingest`,
-which may run for days, ask the wallet again before each batch and anchor,
+which may run for days, ask the wallet again before each batch and anchor
+and before recovering or republishing a funding tree,
 and stop before signing if it answers another identity key. The coin pool stays in the
 home (`wallet.json`), as on an embedded home.
 
@@ -284,12 +285,18 @@ it. A payment the wallet made and did not hand over, or one that spends
 the wallet's own change not yet mined, is not lost: it is at the fund
 address, and `fund -txid TXID` takes it once it has a block (exit 3 says
 so, with the txid). The wallet is asked to pay before the home is locked:
-while it waits for its user to approve, up to 5 minutes, the command says
-so and holds nothing, so a producer runs on. The lock is taken only to take
-the payment into the pool; a run stopped between the two is finished with
-`fund -txid TXID`. A producer already running holds the home for as long as
-it runs, so `fund -pay` checks the lock first and says so before anything
-is paid. A payment of another amount than SATS is taken as it was paid,
+while it waits for its user to approve, up to 5 minutes, the command holds
+nothing. The lock is taken only to take the payment into the pool; a run
+stopped between the two is finished with `fund -txid TXID`.
+
+**Topping up a running producer.** `produce` and `ingest` hold the home
+for as long as they run, and every `fund` (`-pay`, `-txid`, `-beef`) needs
+the home to take its payment. So `fund` cannot run while a producer runs on
+the same home: `fund -pay` checks the lock first and refuses before
+anything is paid. To top up, stop the producer, run `fund`, and start the
+producer again; it resumes at the next `seq`. To keep the stop short, pay
+the fund address from your wallet first while the producer runs, and stop
+it only for the `fund -txid` (or `fund -beef`) that takes the payment. A payment of another amount than SATS is taken as it was paid,
 with a warning naming its txid, and the command exits 1.
 
 `fund -pay` and `withdraw` ask the wallet for its identity key. On a home

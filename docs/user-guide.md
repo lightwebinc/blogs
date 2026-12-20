@@ -148,8 +148,9 @@ $ tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 
 With a BRC-100 wallet on the same machine (BSV Desktop, or any wallet on
 a loopback URL), blogs can ask it to pay and take the payment in one step.
-The wallet asks you to approve, picks its coins and keeps its change, and
-your producers keep running while it waits for you:
+The wallet asks you to approve, picks its coins and keeps its change. A
+producer holds the home while it runs, so stop it for the moment `fund`
+takes the payment, then start it again:
 
 ```console
 $ blogs fund -pay 50000 -wallet json+http://127.0.0.1:3321

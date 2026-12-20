@@ -113,7 +113,8 @@ type Options struct {
 	// under the home's identity key.
 	Funder *bwallet.Signer
 	// Check, when set, is asked before each batch and each anchor is
-	// built; an error stops the run before anything is signed. A home
+	// built, and before funding trees a stopped run left are recovered or
+	// published again; an error stops the run before anything is signed. A home
 	// whose key is held by a wallet of its own sets it to hold that wallet
 	// to the identity key the home pinned for the whole of a run that may
 	// last days: a wallet switched to another identity meanwhile would
