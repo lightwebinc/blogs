@@ -17,6 +17,8 @@ mined anchor per interval commits the interval's batches, so any host's
 copy can be proven complete and any auditor can prove when a line was
 committed, against block headers it checks itself.
 
+![A producer's signed batches reach every overlay host, one anchor per interval is mined, and a reader or auditor checks every answer](docs/figures/log-stream.svg)
+
 ```console
 $ tail -F /var/log/app.log | blogs produce app_qzxkvbmwtr
 $ blogs -hosts https://logs.example.com verify-interval app_qzxkvbmwtr 02c0ffee… 1
