@@ -88,6 +88,10 @@ On testnet the same commands take `-network test`. Put the settings in
    blogs: bwallet: the payment pays nothing to this wallet's fund address: 5285…5be6 (the fund address is 1BLogs…)
    ```
 
+   With a BRC-100 wallet on the same machine, `blogs fund -pay 50000` does
+   steps 2 and 3 at once: the wallet pays the fund address and hands the
+   payment over ([docs/usage.md](docs/usage.md#funding)).
+
 4. **Create a stream**, and give its `host` line to whoever runs your
    hosts (your own: [docs/self-host.md](docs/self-host.md)):
 
@@ -123,7 +127,7 @@ On testnet the same commands take `-network test`. Put the settings in
 | Chain view (`chain`) | `woc:main` by default; `asset:URL` for a node's asset API, or both (`asset:URL,woc:main`). `woc_key` and `woc_rate` carry a WhatsOnChain API key and its plan's rate, above the free 3 requests a second |
 | Broadcaster (`settle`) | `arcade:main` by default; `arcade:URL` for an arcade you run, `arc:URL` for an ARC service (`arcade_key` carries a bearer token where it wants one), `rpc:URL` for a node |
 | Fees (`fee_rate`, `fee_source`) | 100/1000 by default; `fee_source = arc` follows the broadcaster's published rate, bounded by `fee_min_rate` and `fee_max_rate` |
-| Coin | real BSV you own: pay the fund address, then `blogs fund -beef FILE` or `blogs fund -txid TXID` |
+| Coin | real BSV you own: pay the fund address, then `blogs fund -beef FILE` or `blogs fund -txid TXID`; or `blogs fund -pay SATS` from a BRC-100 wallet on the same machine |
 
 **Testnet.** Everything above works on testnet with `network = test`: the
 defaults become `woc:test` and `arcade:test`. `init` then prints a testnet
@@ -245,7 +249,7 @@ hello from blogs, line 40
 $ blogs verify-interval $STREAM $PRODUCER 1
 interval 1  token 0cead…52dc  height 804  seqs 1 to 4
 ...
-VERIFIED interval 1 of app_yuqhfqxzfo by 03965f…37ee: seqs 1 to 4, root 5d7f…3999, committed no later than block 804
+VERIFIED interval 1 of app_yuqhfqxzfo by 02d41a…9b07: seqs 1 to 4, root 5d7f…3999, committed no later than block 804
 ```
 
 `produce` cut the 40 lines into four signed batches, sent each (and the
@@ -269,7 +273,7 @@ seq 5: host http://host-b:8080 MISSED it after 4 tries: ...
 ...
 host http://host-a:8080: took 2 object(s), missed 0
 host http://host-b:8080: took 0 object(s), missed 2: seq 5, anchor interval 2
-a host missed objects; once it is back, copy them from the others: blogs backfill app_yuqhfqxzfo 03965f…37ee -seqs 5-5 -anchors 2
+a host missed objects; once it is back, copy them from the others: blogs backfill app_yuqhfqxzfo 02d41a…9b07 -seqs 5-5 -anchors 2
 $ docker compose start host-b
 $ blogs -hosts http://host-b:8080 verify-interval $STREAM $PRODUCER 2
 interval 1  token 0cead…52dc  height 804  seqs 1 to 4

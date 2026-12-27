@@ -142,7 +142,7 @@ To move a home to another host:
 2. Bring the files across (wait for the synchronized folder, or copy the
    whole directory).
 3. Run the next command that takes the lock (`produce`, `anchor`, `sweep`,
-   `fund` or `ingest`) on the new host once with `-take-lease`, for example
+   `fund`, `withdraw` or `ingest`) on the new host once with `-take-lease`, for example
    `blogs -take-lease produce STREAM`. Later commands need no flag; `doctor`
    only reads and takes nothing.
 
@@ -290,7 +290,9 @@ nothing. The lock is taken only to take the payment into the pool; a run
 stopped between the two is finished with `fund -txid TXID`. On success it
 names the payment's txid. A payment taken before its block is held in the
 pool; the next `produce` or `withdraw` records its proof once it mines, and
-`fund -txid TXID` on it does the same.
+`fund -txid TXID` on it does the same. A payment of another amount than
+SATS is taken as it was paid, with a warning naming its txid, and the
+command exits 1.
 
 **Topping up a running producer.** `produce` and `ingest` hold the home
 for as long as they run, and every `fund` (`-pay`, `-txid`, `-beef`) needs
@@ -299,8 +301,7 @@ the same home: `fund -pay` checks the lock first and refuses before
 anything is paid. To top up, stop the producer, run `fund`, and start the
 producer again; it resumes at the next `seq`. To keep the stop short, pay
 the fund address from your wallet first while the producer runs, and stop
-it only for the `fund -txid` (or `fund -beef`) that takes the payment. A payment of another amount than SATS is taken as it was paid,
-with a warning naming its txid, and the command exits 1.
+it only for the `fund -txid` (or `fund -beef`) that takes the payment.
 
 `fund -pay` and `withdraw` ask the wallet for its identity key. On a home
 whose key a wallet holds, the wallet must be that one (the pin), or the

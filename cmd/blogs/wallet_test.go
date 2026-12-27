@@ -489,7 +489,7 @@ func TestRecheckHoldsThePin(t *testing.T) {
 	}
 }
 
-// R202, R205: a payment held until it mines becomes free coin for withdraw
+// A payment held until it mines becomes free coin for withdraw
 // with no produce between, and fund -txid on the held payment takes it in
 // once it mines; fund -pay names its txid; a one-coin withdrawal pays the
 // rate, not the old 100 satoshi floor.
