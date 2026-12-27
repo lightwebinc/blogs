@@ -229,7 +229,7 @@ counters (`increase()` over the billing period), never as absolute totals.
 | `blogs_retained_byte_seconds_total{stream}` | gateway | retained **content** integrated over time, measured every `-meter`: divide by 2.592e15 for **GB-months** (30-day months) |
 | `blogs_gateway_lines_total{state,reason}` | gateway | lines returned, by mark |
 
-Error counters, for alerting rather than billing:
+Error counters and queue gauges, for alerting rather than billing:
 
 | Metric | Where | Meaning |
 | --- | --- | --- |
@@ -237,6 +237,7 @@ Error counters, for alerting rather than billing:
 | `blogs_ingest_anchor_errors_total{stream}` | sidecar | anchor ticks that failed; the next tick tries again |
 | `blogs_ingest_unsafe_lines_total{stream}` | sidecar | lines holding characters a terminal must be protected from, published and counted |
 | `blogs_forward_errors_total` | sidecar | pushes to Loki that failed and were retried or dropped |
+| `blogs_ingest_queue`, `blogs_forward_queue` | sidecar | gauges: submissions waiting to be published, and pushes waiting for Loki |
 
 ## Running it
 

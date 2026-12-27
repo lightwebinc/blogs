@@ -344,6 +344,8 @@ and run once with
 | `OVERLAY_TOPICS` | derived | `tm_log_<stream>` for each entry of `BLOGS_STREAMS`. Set it only to carry other topics beside them, and then list every blogs topic too |
 | `OVERLAY_ADMIN_TOKEN` | random per start | bearer token for the host's `/admin` routes |
 | `OVERLAY_MODULES` | `/app/modules/blogs/blogs-module.js` | set by the image |
+| `BLOGS_KEEP_DAYS` | unset: keep everything | days a proven batch is kept, at least 1 ([host.md](host.md#retention)) |
+| `BLOGS_STATE_DIR` | `/var/lib/blogs` when `BLOGS_KEEP_DAYS` is set | the directory of the retention state; mount a volume there |
 
 The other `OVERLAY_*` variables (database, header source, network, sync
 peers) are the reference overlay host's own. `deploy/compose.yaml` sets them

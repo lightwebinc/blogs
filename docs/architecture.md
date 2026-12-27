@@ -28,7 +28,7 @@ flowchart LR
 
 | Party | Holds | Trusted for |
 | --- | --- | --- |
-| **Producer** | the identity key (the producer *is* this key), a coin pool, and each stream's state in a producer home | nothing a reader cannot check: every batch is signed and every interval is anchored on chain |
+| **Producer** | the identity key, in a producer home or in a BRC-100 wallet, from which each stream's own producer key is made (readers and hosts name that key), a coin pool, and each stream's state | nothing a reader cannot check: every batch is signed and every interval is anchored on chain |
 | **Overlay host** | the stream's batches, anchors and funding trees, admitted by the blogs module's topic manager | availability only. A host can withhold; it cannot forge, because every answer is verified by whoever asked |
 | **Broadcaster** (`settle`; GorillaPool's public arcade by default) | nothing | getting funding trees, anchors and sweeps to miners. Its verdict is held to the chain view's spends |
 | **Chain view** (`chain`; WhatsOnChain by default, or a node's asset API) | the chain | transactions and proofs, which are checked (a transaction against its txid, a proof against the header source), and "unspent" and "not mined", which are its word alone. No node is needed; a node of your own removes that last trust |
@@ -56,11 +56,14 @@ order and in time once its interval's anchor is mined.
    or testnet the producer pays it from its own wallet and imports the
    payment: `fund -beef` takes the payment as BEEF and checks it against the
    header source with no lookup, and `fund -txid` reads a mined payment from
-   the chain view and checks its proof. (`fund` without either mines
-   coinbase: only on a regtest chain you run, for development and tests.)
+   the chain view and checks its proof. With a BRC-100 wallet on the same
+   machine, `fund -pay` has it pay the fund address and takes the payment.
+   (`fund` without any of these mines coinbase: only on a regtest chain you
+   run, for development and tests.)
 2. **Stream.** `stream new` draws a random suffix so nobody else's stream
-   shares its topic `tm_log_<name>_<suffix>`, and prints the
-   `BLOGS_STREAMS` line a host needs to admit only this producer.
+   shares its topic `tm_log_<name>_<suffix>`, makes the stream's own
+   producer key, and prints the `BLOGS_STREAMS` line a host needs to admit
+   only this producer.
 3. **Produce.** `produce` mints funding trees, waits for them to mine,
    cuts lines into batches, signs each into a carrier, persists it, and
    publishes it: once to the facade on the multicast plane, or to every
