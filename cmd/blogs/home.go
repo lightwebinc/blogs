@@ -340,7 +340,7 @@ func (g *global) fees(ctx context.Context, arcade *publish.Arcade) (f mint.Fees,
 }
 
 // payFloor and payDust are the fee floor and the dust threshold of a plain
-// payment (a withdrawal), as ruled for payments (O26): floor 1 satoshi,
+// payment (a withdrawal), as set for payments: floor 1 satoshi,
 // change of 15 or more kept. The default policy's floor and dust are 100,
 // padding for a token's transaction, whose fee coin is sized ahead of
 // signing; a payment's fee is measured on the signed transaction, so that
